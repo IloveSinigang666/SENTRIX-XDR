@@ -534,6 +534,10 @@ func (s *Store) Overview(ctx context.Context) (OverviewStats, error) {
 		`SELECT count(*) FROM events WHERE ts > now() - interval '24 hours'`).Scan(&st.Events24h); err != nil {
 		return st, err
 	}
+	if err := s.Pool.QueryRow(ctx,
+		`SELECT count(*) FROM detections WHERE status IN ('new','in_progress')`).Scan(&st.Detections); err != nil {
+		return st, err
+	}
 
 	healthRows, err := s.Pool.Query(ctx, `SELECT health, count(*) FROM endpoints GROUP BY health`)
 	if err != nil {

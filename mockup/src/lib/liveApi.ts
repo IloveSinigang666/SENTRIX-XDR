@@ -118,4 +118,67 @@ export const liveApi = {
     for (const [k, v] of Object.entries(params)) if (v) qs.set(k, String(v))
     return call<{ items: LiveEvent[]; total: number }>(`/api/events?${qs}`)
   },
+
+  /* ----- Phase 3: detection plane ----- */
+
+  detections: (params: { status?: string; sev?: string; endpointId?: string; limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v) qs.set(k, String(v))
+    return call<{ items: LiveDetection[]; total: number }>(`/api/detections?${qs}`)
+  },
+
+  setDetectionStatus: (id: string, status: LiveDetection['status']) =>
+    call<LiveDetection>(`/api/detections/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+
+  rules: () => call<{ items: LiveRule[] }>('/api/rules'),
+
+  setRuleEnabled: (id: string, enabled: boolean) =>
+    call<LiveRule>(`/api/rules/${id}/enabled`, { method: 'PATCH', body: JSON.stringify({ enabled }) }),
+
+  importSigma: (content: string) =>
+    call<LiveRule>('/api/rules/import', { method: 'POST', body: JSON.stringify({ content }) }),
+
+  iocs: () => call<{ items: LiveIoc[] }>('/api/iocs'),
+}
+
+export type LiveDetection = {
+  id: string
+  ruleId: string | null
+  endpointId: string
+  hostname: string
+  sev: 'low' | 'medium' | 'high' | 'critical'
+  confidence: number
+  status: 'new' | 'in_progress' | 'contained' | 'resolved' | 'false_positive'
+  title: string
+  description: string
+  evidence: unknown
+  mitre: string
+  ts: string
+  updatedAt: string
+}
+
+export type LiveRule = {
+  id: string
+  name: string
+  format: string
+  enabled: boolean
+  severity: 'low' | 'medium' | 'high' | 'critical'
+  mitre: string
+  spec: Record<string, unknown>
+  content: string
+  version: number
+  hits7d: number
+  lastHit: string | null
+  createdAt: string
+}
+
+export type LiveIoc = {
+  id: string
+  type: string
+  value: string
+  verdict: string
+  confidence: number
+  source: string
+  context: string
+  firstSeen: string
 }

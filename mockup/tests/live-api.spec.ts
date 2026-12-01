@@ -57,5 +57,19 @@ test('live api mode renders server data', async ({ page }) => {
   await expect(page.getByText('Copy payload')).toBeVisible()
   await page.keyboard.press('Escape')
 
+  /* Phase 3: live Detection Center — server-side engine output */
+  await page.getByRole('link', { name: /Detection Center/ }).click()
+  await expect(page.getByRole('heading', { name: 'Detection Center' })).toBeVisible()
+  await expect(page.getByText('rule + IOC engine', { exact: false })).toBeVisible({ timeout: 8000 })
+  const hasDetections = await page.locator('tbody tr, [class*=border] button').count()
+  if (hasDetections > 0) {
+    await expect(page.getByText('Evidence', { exact: false }).first()).toBeVisible()
+  }
+
+  /* Phase 3: live Detection Rules — inventory + toggle */
+  await page.getByRole('link', { name: /Detection Rules/ }).click()
+  await expect(page.getByRole('heading', { name: 'Detection Rules' })).toBeVisible()
+  await expect(page.getByText('New service installed')).toBeVisible({ timeout: 8000 })
+
   expect(errors, `console/page errors:\n${errors.join('\n')}`).toEqual([])
 })

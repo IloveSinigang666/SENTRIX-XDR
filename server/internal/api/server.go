@@ -54,7 +54,7 @@ func (s *Server) Routes() http.Handler {
 			"http://localhost:5174", "http://127.0.0.1:5174", // vite dev (port bumped when 5173 is taken)
 			"http://localhost:4173", "http://127.0.0.1:4173", // vite preview / playwright
 		},
-		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Authorization", "Content-Type"},
 		ExposedHeaders:   []string{"X-Request-Id"},
 		AllowCredentials: false,
@@ -77,6 +77,16 @@ func (s *Server) Routes() http.Handler {
 			r.Get("/endpoints", s.handleListEndpoints)
 			r.Get("/endpoints/{id}", s.handleGetEndpoint)
 			r.Get("/events", s.handleListEvents)
+			r.Get("/detections", s.handleListDetections)
+			r.Get("/rules", s.handleListRules)
+			r.Get("/iocs", s.handleListIocs)
+
+			// write: analyst and above
+			r.With(s.requireRole("analyst")).Patch("/detections/{id}/status", s.handleDetectionStatus)
+			r.With(s.requireRole("analyst")).Post("/rules", s.handleCreateRule)
+			r.With(s.requireRole("analyst")).Patch("/rules/{id}/enabled", s.handleRuleEnabled)
+			r.With(s.requireRole("analyst")).Post("/rules/import", s.handleImportSigma)
+			r.With(s.requireRole("analyst")).Post("/iocs", s.handleCreateIoc)
 
 			// enrollment management: admin only (locked decision: RBAC day one)
 			r.Route("/enrollment", func(r chi.Router) {

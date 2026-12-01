@@ -15,6 +15,7 @@ import (
 
 	"aegis/internal/api"
 	"aegis/internal/config"
+	"aegis/internal/detect"
 	"aegis/internal/migrate"
 	"aegis/internal/store"
 )
@@ -58,6 +59,11 @@ func main() {
 		Handler:           api.New(cfg, st).Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+
+	/* Phase 3: detection engine — evaluates rules + IOCs every 20s. */
+	engineCtx, engineCancel := context.WithCancel(context.Background())
+	defer engineCancel()
+	detect.New(pool).Start(engineCtx, 20*time.Second)
 
 	go func() {
 		log.Printf("aegis-api listening on :%s (db ok, migrations applied)", cfg.Port)

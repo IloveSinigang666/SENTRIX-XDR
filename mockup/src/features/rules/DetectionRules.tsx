@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, CheckCircle2, FlaskConical, Plus, Save, Search, XCircle } from 'lucide-react'
 import { useData } from '../../stores/data'
 import { useUi } from '../../stores/ui'
+import { LiveRules } from './LiveRules'
 import { can } from '../../lib/rbac'
 import { SEVS } from '../../mock/constants'
 import type { DetectionRule, Sev } from '../../mock/types'
@@ -93,6 +94,9 @@ export function DetectionRules() {
 
   const actor = session?.name ?? 'demo'
   const canWrite = can(session?.role, 'write')
+  const source = useUi((s) => s.session?.source)
+  /* Live API session (Phase 3): server-side rule inventory + Sigma import. */
+  if (source === 'live') return <LiveRules />
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()

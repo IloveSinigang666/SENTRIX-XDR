@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { useData } from '../../stores/data'
 import { useUi } from '../../stores/ui'
+import { LiveDetectionCenter } from './LiveDetectionCenter'
 import { can } from '../../lib/rbac'
 import { ago, fmtTime } from '../../lib/time'
 import { cn } from '../../lib/cn'
@@ -59,6 +60,10 @@ export function DetectionCenter() {
       return `${d.id} ${d.title} ${d.endpointId} ${d.mitre} ${d.technique} ${d.ruleId}`.toLowerCase().includes(needle)
     })
   }, [detections, q, sev, status, endpointId])
+
+  const source = useUi((s) => s.session?.source)
+  /* Live API session (Phase 3): server-side detections from the rule engine. */
+  if (source === 'live') return <LiveDetectionCenter />
 
   const selected: Detection | null = detections.find((d) => d.id === selectedId) ?? null
   const actor = session?.name ?? 'demo'
