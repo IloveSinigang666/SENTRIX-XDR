@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { useData } from '../../stores/data'
 import { useUi } from '../../stores/ui'
+import { LiveIntel } from './LiveIntel'
 import { can } from '../../lib/rbac'
 import { enrichIoc, lastSyncMinutes } from '../../mock/api'
 import { MITRE_TACTICS } from '../../mock/constants'
@@ -57,6 +58,9 @@ export function ThreatIntel() {
   const actor = session?.name ?? 'demo'
   const canWrite = can(session?.role, 'write')
 
+  const source = useUi((s) => s.session?.source)
+  /* Live API session (Phase 5): live IOC feed + enrichment. */
+  if (source === 'live') return <LiveIntel />
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return iocs.filter((i) => {

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { useData } from '../../stores/data'
 import { useUi } from '../../stores/ui'
+import { LiveResponseCenter } from './LiveResponseCenter'
 import { can } from '../../lib/rbac'
 import { PROPOSAL_META } from '../../mock/constants'
 import type { ProposalType, ResponseProposal } from '../../mock/types'
@@ -44,6 +45,9 @@ export function ResponseCenter() {
 
   const actor = session?.name ?? 'demo'
   const canRespond = can(session?.role, 'respond')
+  const source = useUi((s) => s.session?.source)
+  /* Live API session (Phase 5): approval-gated simulated response. */
+  if (source === 'live') return <LiveResponseCenter />
 
   const pending = proposals.filter((p) => p.status === 'pending')
   const executing = proposals.filter((p) => p.status === 'executing')

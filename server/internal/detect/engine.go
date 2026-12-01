@@ -34,6 +34,7 @@ type Threshold struct {
 }
 
 type Engine struct {
+	fired []map[string]any
 	pool      *pgxpool.Pool
 	store     *store.Store
 	watermark time.Time
@@ -60,6 +61,10 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 		return fmt.Errorf("correlate: %w", err)
 	} else if created > 0 || joined > 0 {
 		log.Printf("detect: correlation created %d, joined %d incident(s)", created, joined)
+	}
+	if len(e.fired) > 0 {
+		e.store.NotifyWebhooks(ctx, "detections", e.fired)
+		e.fired = nil
 	}
 	if err := e.rescore(ctx); err != nil {
 		return fmt.Errorf("rescore: %w", err)
@@ -196,6 +201,7 @@ func (e *Engine) fireMatchRule(ctx context.Context, ruleID, name, sev, mitre str
 			return err
 		}
 		e.bumpRule(ctx, ruleID, h.endpointID)
+		e.fired = append(e.fired, map[string]any{"title": name, "endpoint": h.endpointID, "sev": sev})
 	}
 	return nil
 }
@@ -252,6 +258,7 @@ func (e *Engine) fireThresholdRule(ctx context.Context, ruleID, name, sev, mitre
 			return err
 		}
 		e.bumpRule(ctx, ruleID, h.id)
+		e.fired = append(e.fired, map[string]any{"title": name, "endpoint": h.id, "sev": sev})
 	}
 	return nil
 }

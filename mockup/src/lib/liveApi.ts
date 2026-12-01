@@ -163,6 +163,54 @@ export const liveApi = {
 
   createReport: (name: string, type: string) =>
     call<LiveReport>('/api/reports', { method: 'POST', body: JSON.stringify({ name, type }) }),
+
+  /* ----- Phase 5: response, intel, integration ----- */
+
+  responses: () => call<{ items: LiveResponseAction[] }>('/api/responses'),
+
+  proposeResponse: (kind: string, endpointId: string, title: string, detail: string) =>
+    call<{ id: string; status: string }>('/api/responses', {
+      method: 'POST',
+      body: JSON.stringify({ kind, endpointId, title, detail }),
+    }),
+
+  respond: (id: string, decision: 'approve' | 'reject') =>
+    call<{ decision: string }>(`/api/responses/${id}`, { method: 'PATCH', body: JSON.stringify({ decision }) }),
+
+  liftIsolation: (endpointId: string) =>
+    call<{ isolated: string }>(`/api/endpoints/${endpointId}/lift-isolation`, { method: 'POST' }),
+
+  enrich: (value: string) =>
+    call<EnrichResult>(`/api/iocs/enrich?value=${encodeURIComponent(value)}`),
+
+  addIoc: (value: string) =>
+    call<LiveIoc>('/api/iocs', { method: 'POST', body: JSON.stringify({ value }) }),
+}
+
+export type LiveResponseAction = {
+  id: string
+  kind: string
+  endpointId: string
+  hostname: string
+  title: string
+  detail: string
+  status: 'pending' | 'approved' | 'executing' | 'completed' | 'rejected'
+  steps: string[]
+  stepIdx: number
+  proposedBy: string
+  decidedBy?: string
+  decidedAt?: string
+  createdAt: string
+}
+
+export type EnrichResult = {
+  value: string
+  type: string
+  verdict: string
+  confidence: number
+  sources: string[]
+  context: string
+  simulated: boolean
 }
 
 export type LiveIncident = {

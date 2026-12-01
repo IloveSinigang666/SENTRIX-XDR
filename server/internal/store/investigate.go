@@ -13,6 +13,26 @@ import (
 
 func timeNow() time.Time { return time.Now().UTC() }
 
+// LookupIoc returns verdict/confidence/context for an exact IOC value match.
+func (s *Store) LookupIoc(ctx context.Context, value string) (verdict string, confidence int, context string, ok bool) {
+	err := s.Pool.QueryRow(ctx, `SELECT verdict, confidence, COALESCE(context,'') FROM iocs WHERE value = $1`, value).
+		Scan(&verdict, &confidence, &context)
+	if err != nil {
+		return "", 0, "", false
+	}
+	return verdict, confidence, context, true
+}
+
+// FirstEndpointID returns any endpoint id (bench helper).
+func (s *Store) FirstEndpointID(ctx context.Context) (string, error) {
+	var id string
+	err := s.Pool.QueryRow(ctx, `SELECT id FROM endpoints ORDER BY hostname LIMIT 1`).Scan(&id)
+	if err != nil {
+		return "", ErrNotFound
+	}
+	return id, nil
+}
+
 /* ---------------- incidents ---------------- */
 
 type Incident struct {

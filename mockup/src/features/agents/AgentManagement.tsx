@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { useData } from '../../stores/data'
 import { useUi } from '../../stores/ui'
+import { LiveAgents } from './LiveAgents'
 import { can } from '../../lib/rbac'
 import { HEALTH_CLASS } from '../../mock/constants'
 import type { Endpoint } from '../../mock/types'
@@ -34,6 +35,9 @@ export function AgentManagement() {
   const canWrite = can(session?.role, 'write')
   const isAdmin = can(session?.role, 'admin')
 
+  const source = useUi((s) => s.session?.source)
+  /* Live API session (Phase 5): real fleet + benchmarks. */
+  if (source === 'live') return <LiveAgents />
   const agents = useMemo(() => endpoints, [endpoints])
   const online = agents.filter((e) => e.status === 'online').length
   const offline = agents.length - online

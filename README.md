@@ -8,10 +8,10 @@ An Endpoint Detection & Response platform, built in phases: design mockup first,
 |---|---|---|
 | 0 — Design mockup | Interactive mockup of all 13 dashboard pages — visual design + UX validation before real code | ✅ **Done** (`mockup/` — 13 pages, strict TS build, zero-console-error Playwright suite, 7 screenshots) |
 | 1 — Foundation | Repo scaffolding, Docker Compose (Postgres 15), DB schema + migrations, Go API (auth, RBAC, JWT), enrollment API, dashboard shell, Overview + Endpoints backed by real DB, `tools/eventgen` synthetic data | ✅ **Done** |
-| 2 — Endpoint Monitoring | Windows agent (heartbeats, host metrics, Sysmon + Security event log collection), ingest pipeline, Event Explorer live | ⬜ Queued |
-| 3 — Detection | Rule engine, Sigma import, IOC matching, YARA, Detection Center, risk scoring | ⬜ Queued |
-| 4 — Investigation | Process graph, correlation engine, incidents workspace, exports, reports | ⬜ Queued |
-| 5 — Intelligence & Integration | TI providers (OTX/AbuseIPDB/ThreatFox/VT), simulated Response Center, SIEM export/webhooks, agent benchmarks, security review | ⬜ Queued |
+| 2 — Endpoint Monitoring | Windows agent (heartbeats, host metrics, real Windows Event Log collection via wevtapi: Sysmon/Security/System/Application), ingest pipeline, Event Explorer + endpoint detail live | ✅ **Done** (`agent/`) |
+| 3 — Detection | Rule engine (event match + volume thresholds), Sigma-lite import, IOC matching, risk scoring, live Detection Center + Rules pages | ✅ **Done** |
+| 4 — Investigation | Correlation engine (detections → incidents), incidents workspace (status/notes), process graph from stored events, live reports from real tables | ✅ **Done** |
+| 5 — Intelligence & Integration | TI enrichment (AbuseIPDB/OTX when keyed, SIM fallback), simulated Response Center with approval gate + real isolate flag, SIEM CSV exports, HMAC webhooks, ingest benchmark (~30k events/s), security review (`SECURITY.md`) | ✅ **Done** |
 
 **Locked decisions:** Postgres via Docker Compose · full RBAC from day one · synthetic event generator from Phase 1 (clearly labeled lab data, never mixed with real telemetry) · mockup→build order.
 
@@ -19,13 +19,15 @@ An Endpoint Detection & Response platform, built in phases: design mockup first,
 
 ```
 EDR/
-├── mockup/              # Phase 0: React 19 + Vite dashboard (13 pages, mock data + live-API mode)
-├── server/              # Phase 1: Go control-plane API
-│   ├── cmd/aegis-api/   #   entrypoint (migrate + seed + serve)
-│   └── internal/        #   api (routes/RBAC/JWT), store (pgx), migrate (embedded SQL), config
-├── tools/eventgen/      # Phase 1: synthetic host + telemetry generator (lab data, is_synthetic=true)
+├── mockup/              # React 19 + Vite dashboard (13 pages, mock demo mode + live-API mode)
+├── server/              # Go control-plane API
+│   ├── cmd/aegis-api/   #   entrypoint (migrate + seed + detection engine + serve)
+│   └── internal/        #   api, store (pgx), migrate, detect (engine + sigma), respond, intel, config
+├── agent/               # Phase 2: Windows agent (enrollment, heartbeats, real Event Log via wevtapi)
+├── tools/eventgen/      # synthetic host + telemetry generator (lab data, is_synthetic=true)
 ├── deploy/              # docker-compose.yml (Postgres 15) — data dir gitignored
-└── screenshots/         # flagship page captures
+├── screenshots/         # flagship page captures
+└── SECURITY.md          # Phase 5 security review
 ```
 
 ## Running Phase 1 end-to-end
@@ -82,7 +84,7 @@ cd mockup
 npx playwright test          # 3 suites: dashboard smoke (13 pages), screenshots, live-API round-trip
 ```
 
-The live-API suite logs in through the real JWT flow and asserts Overview + Endpoints render server data with zero console errors. Playwright builds and starts both the dashboard preview and the Go API itself, then tears both down.
+The live-API suite logs in through the real JWT flow and exercises Overview, Endpoints, endpoint detail, Event Explorer, Detection Center, Rules, Incidents, Reports, Response Center, Threat Intel enrichment and Agent Management against the live server — asserting zero console errors. Playwright builds and starts both the dashboard preview and the Go API itself, then tears both down.
 
 ## Notes
 

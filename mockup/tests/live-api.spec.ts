@@ -85,7 +85,24 @@ test('live api mode renders server data', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible()
   await page.getByRole('button', { name: /Generate Security posture/i }).click()
   await expect(page.getByText('AEGIS EDR', { exact: false }).first()).toBeVisible({ timeout: 8000 })
-  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+  /* Phase 5: live Response Center — approval gate + isolated flag */
+  await page.getByRole('link', { name: /Response Center/ }).click()
+  await expect(page.getByRole('heading', { name: 'Response Center' })).toBeVisible()
+  await expect(page.getByText('approval-gated', { exact: false })).toBeVisible({ timeout: 8000 })
+
+  /* Phase 5: live Threat Intel — enrichment against the local feed */
+  await page.getByRole('link', { name: /Threat Intelligence/ }).click()
+  await expect(page.getByRole('heading', { name: 'Threat Intelligence' })).toBeVisible()
+  await page.getByPlaceholder(/185\.220\.101\.47/).fill('185.220.101.47')
+  await page.getByRole('button', { name: /^Enrich$/ }).click()
+  await expect(page.getByText('malicious', { exact: true }).first()).toBeVisible({ timeout: 8000 })
+
+  /* Phase 5: live Agent Management — fleet + bench */
+  await page.getByRole('link', { name: /Agent Management/ }).click()
+  await expect(page.getByRole('heading', { name: 'Agent Management' })).toBeVisible()
+  await expect(page.getByText('PHOENIX-WS-01')).toBeVisible({ timeout: 8000 })
 
   expect(errors, `console/page errors:\n${errors.join('\n')}`).toEqual([])
 })
