@@ -1,0 +1,201 @@
+package agent
+
+import (
+	"encoding/xml"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"aegis/agent/internal/wel"
+)
+
+// InEvent mirrors the API's ingest DTO (server/internal/store EventIn).
+type InEvent struct {
+	EndpointID string         `json:"endpointId"`
+	TS         *time.Time     `json:"ts,omitempty"`
+	Type       string         `json:"type"`
+	Label      string         `json:"label"`
+	Payload    map[string]any `json:"payload"`
+}
+
+type Channel struct {
+	Name string
+	Kind string // sysmon | security | system | application
+}
+
+// DefaultChannels: Sysmon first ( richest), then Windows Security audit,
+// then generic channels so every machine produces telemetry.
+var DefaultChannels = []Channel{
+	{Name: "Microsoft-Windows-Sysmon/Operational", Kind: "sysmon"},
+	{Name: "Security", Kind: "security"},
+	{Name: "System", Kind: "system"},
+	{Name: "Application", Kind: "application"},
+}
+
+var sysmonTypes = map[uint32]string{
+	1: "process_create", 2: "file_time", 3: "net_connect", 4: "sysmon_state",
+	5: "process_terminate", 6: "driver_load", 7: "image_load", 8: "remote_thread",
+	9: "raw_access", 10: "process_access", 11: "file_write", 12: "registry_event",
+	13: "registry_event", 14: "registry_event", 15: "file_stream", 16: "sysmon_config",
+	17: "pipe_created", 18: "pipe_created", 19: "wmi_filter", 20: "wmi_consumer",
+	21: "wmi_binding", 22: "dns_query", 23: "file_delete", 24: "clipboard",
+	25: "process_tamper", 26: "file_delete_detected", 27: "file_block", 28: "proc_block",
+}
+
+var securityTypes = map[uint32]string{
+	4624: "logon", 4625: "logon_failed", 4634: "logoff", 4648: "logon_explicit",
+	4672: "special_logon", 4688: "process_create", 4698: "sched_task",
+	4720: "account_created", 4722: "account_enabled", 4724: "pwd_reset",
+	4726: "account_deleted", 4732: "group_member_added", 4733: "group_member_removed",
+	1102: "audit_cleared", 7045: "service_installed",
+}
+
+func eventType(kind string, id uint32) string {
+	switch kind {
+	case "sysmon":
+		if t, ok := sysmonTypes[id]; ok {
+			return t
+		}
+		return "sysmon_event"
+	case "security":
+		if t, ok := securityTypes[id]; ok {
+			return t
+		}
+		return "security_event"
+	case "system":
+		return "system_event"
+	default:
+		return "app_event"
+	}
+}
+
+// Collector reads new records from a channel, bookmarking by EventRecordID.
+type Collector struct {
+	Channel  Channel
+	Backfill int // initial recent records on first run
+	Max      int // per-cycle cap
+}
+
+// Collect returns new events oldest-first and the updated bookmark (the
+// highest EventRecordID seen, so re-reads never resend old records).
+func (c Collector) Collect(bookmark uint64) ([]InEvent, uint64, error) {
+	xpath := ""
+	if bookmark > 0 {
+		xpath = fmt.Sprintf("*[System[(EventRecordID > %d)]]", bookmark)
+	}
+	q, err := wel.Query(c.Channel.Name, xpath, bookmark == 0)
+	if err != nil {
+		return nil, bookmark, err
+	}
+	defer q.Close()
+
+	handles, err := q.Next(uint32(c.max(bookmark)))
+	if err != nil {
+		return nil, bookmark, err
+	}
+	defer wel.Free(handles)
+
+	events := make([]InEvent, 0, len(handles))
+	newBM := bookmark
+	for _, h := range handles {
+		xmlStr, err := wel.RenderXML(h)
+		if err != nil {
+			continue
+		}
+		var ev wel.Event
+		if err := xml.Unmarshal([]byte(xmlStr), &ev); err != nil {
+			continue
+		}
+		if ev.System.EventRecordID <= newBM {
+			continue // already ingested (reverse-direction safety net)
+		}
+		if ev.System.EventRecordID > newBM {
+			newBM = ev.System.EventRecordID
+		}
+
+		ie := InEvent{
+			Type:    eventType(c.Channel.Kind, ev.System.EventID.Value),
+			Payload: ev.Payload(),
+		}
+		if ts, err := time.Parse(time.RFC3339Nano, ev.System.TimeCreated.SystemTime); err == nil {
+			ie.TS = &ts
+		}
+		ie.Label = humanLabel(c.Channel.Kind, &ev)
+		events = append(events, ie)
+	}
+
+	if bookmark == 0 && c.Backfill > 0 && len(events) > c.Backfill {
+		// First run: keep only the most recent Backfill records (events are
+		// oldest-first; trim the front).
+		trim := len(events) - c.Backfill
+		events = events[trim:]
+	}
+	return events, newBM, nil
+}
+
+func (c Collector) max(bookmark uint64) int {
+	if bookmark == 0 && c.Backfill > 0 {
+		return c.Backfill * 2 // over-read in reverse then trim
+	}
+	if c.Max > 0 {
+		return c.Max
+	}
+	return 500
+}
+
+func humanLabel(kind string, ev *wel.Event) string {
+	switch kind {
+	case "sysmon":
+		switch ev.System.EventID.Value {
+		case 1:
+			return ev.Field("Image") + " " + truncate(ev.Field("CommandLine"), 160)
+		case 3:
+			return ev.Field("Image") + " -> " + ev.Field("DestinationIp") + ":" + ev.Field("DestinationPort")
+		case 11:
+			return "write " + ev.Field("TargetFilename")
+		case 22:
+			return ev.Field("QueryName") + " (" + ev.Field("QueryResults") + ")"
+		case 10:
+			return ev.Field("SourceImage") + " -> " + ev.Field("TargetImage")
+		default:
+			return genericLabel(ev)
+		}
+	case "security":
+		return ev.Field("TargetUserName") + " (" + ev.Field("LogonType") + ")"
+	default:
+		return genericLabel(ev)
+	}
+}
+
+// genericLabel builds a readable line from provider + EventData values
+// (RenderingInfo messages are frequently absent from raw XML output).
+func genericLabel(ev *wel.Event) string {
+	if ev.Rendering != "" {
+		return truncate(ev.Rendering, 160)
+	}
+	parts := make([]string, 0, 3)
+	for _, d := range ev.EventData.Data {
+		if d.Value != "" {
+			parts = append(parts, d.Value)
+			if len(parts) == 3 {
+				break
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return ev.System.Provider.Name + " · event " + itoa(ev.System.EventID.Value)
+	}
+	return ev.System.Provider.Name + ": " + truncate(strings.Join(parts, " · "), 140)
+}
+
+func itoa(v uint32) string {
+	return strconv.FormatUint(uint64(v), 10)
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Bookmark, Download, Pause, Play, Search, Trash2 } from 'lucide-react'
 import { useData } from '../../stores/data'
+import { LiveEvents } from './LiveEvents'
 import { useUi } from '../../stores/ui'
 import { DataTable, type Column } from '../../components/DataTable'
 import {
@@ -60,6 +61,10 @@ export function EventExplorer() {
       )
     })
   }, [events, q, type, ep, win, windowMs, frozenAt])
+
+  const source = useUi((s) => s.session?.source)
+  /* Live API session (Phase 2): real ingest stream instead of mock events. */
+  if (source === 'live') return <LiveEvents />
 
   const actor = session?.name ?? 'demo'
 

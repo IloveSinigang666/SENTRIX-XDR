@@ -1,6 +1,7 @@
 /* Endpoints backed by the live Go API (Phase 1): real Postgres inventory,
    enrollment-driven, heartbeats from agents / the synthetic event generator. */
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Monitor, RefreshCw, Search, ShieldOff } from 'lucide-react'
 import { liveApi, type LiveEndpoint } from '../../lib/liveApi'
@@ -15,6 +16,7 @@ function healthPill(h: string) {
 }
 
 export function LiveEndpoints() {
+  const navigate = useNavigate()
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('all')
 
@@ -93,7 +95,11 @@ export function LiveEndpoints() {
                 </thead>
                 <tbody>
                   {items.map((e: LiveEndpoint) => (
-                    <tr key={e.id} className="border-b border-border/60 last:border-0 hover:bg-panel-2">
+                    <tr
+                      key={e.id}
+                      onClick={() => navigate(`/endpoints/${e.id}`)}
+                      className="cursor-pointer border-b border-border/60 last:border-0 hover:bg-panel-2"
+                    >
                       <td className="px-2.5 py-2">
                         <div className="flex items-center gap-2">
                           <OnlineDot online={e.status === 'online'} />

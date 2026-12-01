@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { useData } from '../../stores/data'
 import { useUi } from '../../stores/ui'
+import { LiveEndpointDetail } from './LiveEndpointDetail'
 import { can } from '../../lib/rbac'
 import { ago, dur, fmtTime } from '../../lib/time'
 import { cn } from '../../lib/cn'
@@ -57,6 +58,9 @@ export function EndpointDetail() {
   const myEvents = useMemo(() => (endpoint ? events.filter((e) => e.endpointId === endpoint.id).slice(0, 40) : []), [events, endpoint])
   const myIncidents = useMemo(() => (endpoint ? incidents.filter((i) => i.endpointIds.includes(endpoint.id)) : []), [incidents, endpoint])
   const myProps = useMemo(() => (endpoint ? proposals.filter((p) => p.endpointId === endpoint.id) : []), [proposals, endpoint])
+  const source = useUi((s) => s.session?.source)
+  /* Live API session (Phase 2): real agent data instead of mock records. */
+  if (source === 'live') return <LiveEndpointDetail />
 
   if (!endpoint) {
     return (

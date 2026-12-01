@@ -44,5 +44,18 @@ test('live api mode renders server data', async ({ page }) => {
   await expect(page.getByText('LAB-GEN-01')).toBeVisible({ timeout: 8000 })
   await expect(page.getByText('eventgen-lab').first()).toBeVisible()
 
+  /* Phase 2: live endpoint detail — click a real host row */
+  await page.getByText('PHOENIX-WS-01').first().click()
+  await expect(page.getByText('Recent events from this host')).toBeVisible({ timeout: 8000 })
+  await expect(page.getByText(/agent version/i).first()).toBeVisible()
+
+  /* Phase 2: live Event Explorer — real ingest stream with drawer */
+  await page.getByRole('link', { name: /Event Explorer/ }).click()
+  await expect(page.getByRole('heading', { name: 'Event Explorer' })).toBeVisible()
+  await expect(page.getByText('live ingest stream', { exact: false })).toBeVisible({ timeout: 8000 })
+  await page.locator('tbody tr').first().click()
+  await expect(page.getByText('Copy payload')).toBeVisible()
+  await page.keyboard.press('Escape')
+
   expect(errors, `console/page errors:\n${errors.join('\n')}`).toEqual([])
 })
