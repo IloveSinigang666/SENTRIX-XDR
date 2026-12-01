@@ -1,0 +1,48 @@
+import { test, expect } from '@playwright/test'
+
+/* Phase 1 verification: live-API login, Overview + Endpoints backed by Postgres. */
+test('live api mode renders server data', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (m) => {
+    if (m.type() === 'error') {
+      errors.push(m.text())
+      for (const a of m.args()) {
+        const info = a.evaluate((v) => {
+          if (v instanceof Error) {
+            const c = (v as Error & { cause?: unknown }).cause
+            return `cause: ${c instanceof Error ? `${c.message}\n${c.stack ?? ''}` : String(c)}`
+          }
+          return null
+        }).catch(() => null)
+        void info.then((v) => { if (v) errors.push(v) })
+      }
+    }
+  })
+  page.on('pageerror', (e) => {
+    const cause = (e as Error & { cause?: unknown }).cause
+    errors.push(e.message + (cause ? ` | cause: ${String(cause)}` : ''))
+  })
+
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/login$/)
+
+  /* enable live mode and sign in with the seeded admin */
+  await page.getByRole('checkbox').check()
+  await page.getByPlaceholder(/Username|name@/i).or(page.locator('input').first()).fill('t.reyes@corp.local')
+  const pw = page.locator('input[type="password"]')
+  await pw.fill('aegis-demo')
+  await page.getByRole('button', { name: /Sign in to live API/i }).click()
+
+  /* Overview should show live stats — 3 eventgen hosts enrolled earlier */
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  await expect(page.getByText('live API data', { exact: false })).toBeVisible()
+  await expect(page.getByText('eventgen-lab').first()).toBeVisible({ timeout: 8000 })
+
+  /* Endpoints page: real inventory table */
+  await page.getByRole('link', { name: /^Endpoints$/ }).click()
+  await expect(page.getByRole('heading', { name: 'Endpoints' })).toBeVisible()
+  await expect(page.getByText('LAB-GEN-01')).toBeVisible({ timeout: 8000 })
+  await expect(page.getByText('eventgen-lab').first()).toBeVisible()
+
+  expect(errors, `console/page errors:\n${errors.join('\n')}`).toEqual([])
+})

@@ -11,6 +11,7 @@ import { useUi } from '../../stores/ui'
 import { simulateTick } from '../../mock/api'
 import { ago } from '../../lib/time'
 import { cn } from '../../lib/cn'
+import { LiveOverview } from './LiveOverview'
 import { EVENT_TYPE_CLASS, HEALTH_CLASS, SEV_HEX, SEV_LABEL, SEVS } from '../../mock/constants'
 import {
   Badge, Button, GenericPill, Mono, OnlineDot, PageHead, RiskBar, SectionTitle, StatCard,
@@ -67,6 +68,7 @@ export function Overview() {
   const range = useUi((s) => s.range)
   const setRange = useUi((s) => s.setRange)
   const pushToast = useUi((s) => s.pushToast)
+  const source = useUi((s) => s.session?.source)
 
   const endpoints = useData((s) => s.endpoints)
   const detections = useData((s) => s.detections)
@@ -88,6 +90,10 @@ export function Overview() {
   const trend = useMemo(() => buildTrend(detections, range), [detections, range])
   const sevCounts = SEVS.map((s) => ({ sev: s, count: activeDets.filter((d) => d.sev === s).length }))
   const donutData = sevCounts.filter((c) => c.count > 0)
+
+  /* Live API session (Phase 1): render the server-backed overview. The branch
+     sits after every hook so the hook order is identical in both modes. */
+  if (source === 'live') return <LiveOverview />
 
   const detCount = (id: string) => activeDets.filter((d) => d.endpointId === id).length
   const topEndpoints = [...endpoints].map((e) => ({ e, c: detCount(e.id) })).sort((a, b) => b.c - a.c).slice(0, 5)

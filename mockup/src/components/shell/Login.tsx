@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { BadgeCheck, Eye, EyeOff, LockKeyhole, Shield, ShieldAlert, UserRound } from 'lucide-react'
+import { BadgeCheck, Eye, EyeOff, LockKeyhole, Server, Shield, ShieldAlert, UserRound } from 'lucide-react'
 import { useUi } from '../../stores/ui'
 import { seedUsers } from '../../mock/seed'
 import { cn } from '../../lib/cn'
 import { Button, inputCls, Kbd } from '../ui'
 import { roleLabel } from '../../lib/rbac'
+import { liveApi, API_URL } from '../../lib/liveApi'
 
 const DEMO = [
   { userId: 'U-01', role: 'admin' as const, blurb: 'Full access · users, audit, enrollment, response approval' },
@@ -16,20 +17,39 @@ const DEMO = [
 export function LoginPage() {
   const session = useUi((s) => s.session)
   const login = useUi((s) => s.login)
+  const loginLive = useUi((s) => s.loginLive)
   const navigate = useNavigate()
   const [selected, setSelected] = useState(0)
   const [showPw, setShowPw] = useState(false)
   const [user, setUser] = useState(seedUsers[0].email)
   const [pw, setPw] = useState('demo-password')
+  const [liveMode, setLiveMode] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const pushToast = useUi((s) => s.pushToast)
 
   if (session) return <Navigate to="/" replace />
 
   const account = DEMO[selected]
   const seedUser = seedUsers.find((u) => u.id === account.userId)!
 
-  const signIn = () => {
-    login(account.userId)
-    navigate('/')
+  const signIn = async () => {
+    if (!liveMode) {
+      login(account.userId)
+      navigate('/')
+      return
+    }
+    setBusy(true)
+    try {
+      const out = await liveApi.login(user.trim(), pw)
+      /* LoginPage re-renders with a session and self-redirects via <Navigate>;
+         calling navigate() here too races the transition and trips React's
+         concurrent-render recovery. */
+      loginLive(out.user)
+    } catch (e) {
+      pushToast('err', 'Live sign-in failed', e instanceof Error ? e.message : 'API unreachable')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -117,12 +137,23 @@ export function LoginPage() {
                 </button>
               </span>
             </label>
-            <Button variant="primary" className="w-full" onClick={signIn}>
-              Sign in as {seedUser.name}
+            <Button variant="primary" className="w-full" disabled={busy} onClick={() => void signIn()}>
+              {busy ? 'Signing in…' : liveMode ? `Sign in to live API as ${user.split('@')[0]}` : `Sign in as ${seedUser.name}`}
             </Button>
-            <p className="text-center text-[10.5px] leading-snug text-fg-subtle">
-              Prefilled demo credentials. Anything works — this is a UI mockup. <Kbd>SIM</Kbd>
-            </p>
+            <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-dashed border-border p-2.5 text-left">
+              <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={liveMode} onChange={(e) => { setLiveMode(e.target.checked); if (e.target.checked) setPw('aegis-demo') }} />
+              <span className="min-w-0">
+                <span className="flex items-center gap-1 text-[11px] font-semibold text-fg-muted"><Server size={11} className="text-accent" /> Connect to live API</span>
+                <span className="mt-0.5 block text-[10px] leading-snug text-fg-subtle">
+                  Real JWT auth against the Go control plane at <span className="font-mono">{API_URL.replace('http://', '')}</span> (Phase 1). Overview &amp; Endpoints render server data; everything else stays mock. Password: <span className="font-mono">aegis-demo</span>
+                </span>
+              </span>
+            </label>
+            {!liveMode && (
+              <p className="text-center text-[10.5px] leading-snug text-fg-subtle">
+                Prefilled demo credentials. Anything works — this is a UI mockup. <Kbd>SIM</Kbd>
+              </p>
+            )}
           </div>
         </div>
       </div>

@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
 import { useUi } from '../../stores/ui'
 import { useData } from '../../stores/data'
 import { simulateTick } from '../../mock/api'
+import { liveApi, getToken, setToken } from '../../lib/liveApi'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { GlobalSearch } from './GlobalSearch'
@@ -40,12 +41,22 @@ export function Shell() {
   const session = useUi((s) => s.session)
   const setCmdk = useUi((s) => s.setCmdk)
 
+  /* Restore a live API session after a page reload (JWT kept in localStorage). */
+  useEffect(() => {
+    const cur = useUi.getState().session
+    if (cur || !getToken()) return
+    liveApi.me()
+      .then((u) => useUi.getState().loginLive(u))
+      .catch(() => setToken(null))
+  }, [])
+
   /* Live telemetry simulation — TanStack Query polling drives the mock ingest endpoint.
      A real API replaces mock/api.ts without touching the stores or pages. */
   useQuery({
     queryKey: ['telemetry-tick'],
     queryFn: async () => {
-      if (!useUi.getState().session) return null
+      const sess = useUi.getState().session
+      if (!sess || sess.source === 'live') return null
       const store = useData.getState()
       const online = store.endpoints.filter((e) => e.status === 'online' && !e.isolated)
       const tick = await simulateTick(online, store.tickCount)

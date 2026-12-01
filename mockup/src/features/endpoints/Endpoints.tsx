@@ -13,6 +13,7 @@ import { ago } from '../../lib/time'
 import { toCsv } from '../../lib/csv'
 import { download } from '../../lib/download'
 import { cn } from '../../lib/cn'
+import { LiveEndpoints } from './LiveEndpoints'
 
 const GROUPS = ['all', 'Workstations', 'Servers', 'Kiosks']
 
@@ -22,7 +23,7 @@ export function Endpoints() {
   const auditAction = useData((s) => s.auditAction)
   const session = useUi((s) => s.session)
   const pushToast = useUi((s) => s.pushToast)
-
+  const source = useUi((s) => s.session?.source)
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('all')
   const [group, setGroup] = useState('all')
@@ -43,6 +44,10 @@ export function Endpoints() {
   const offline = endpoints.length - online
   const attention = endpoints.filter((e) => e.health === 'attention' || e.health === 'degraded').length
   const isolated = endpoints.filter((e) => e.isolated).length
+
+  /* Live API session (Phase 1): server-backed inventory. The branch sits after
+     every hook so the hook order is identical in both modes. */
+  if (source === 'live') return <LiveEndpoints />
 
   const exportCsv = () => {
     const rows = filtered.map((e) => [

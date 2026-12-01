@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { Notification, Role, User } from '../mock/types'
 import { seedNotifications, seedUsers } from '../mock/seed'
 import { uid } from '../lib/uid'
+import { liveApi, type LiveUser } from '../lib/liveApi'
 
 export type ToastKind = 'ok' | 'warn' | 'err' | 'info'
 
@@ -12,10 +13,14 @@ export interface Toast {
   msg?: string
 }
 
+/* A session either comes from the prefilled demo login (mock store) or from
+   the live Go API (Phase 1). Pages branch on `source` to pick a data source. */
+export type SessionUser = User & { source: 'demo' | 'live' }
+
 interface UiState {
   theme: 'dark' | 'light'
   sidebarCollapsed: boolean
-  session: User | null
+  session: SessionUser | null
   toasts: Toast[]
   notifications: Notification[]
   cmdkOpen: boolean
@@ -23,6 +28,7 @@ interface UiState {
   toggleTheme: () => void
   toggleSidebar: () => void
   login: (userId: string) => void
+  loginLive: (u: LiveUser) => void
   logout: () => void
   switchRole: (role: Role) => void
   pushToast: (kind: ToastKind, title: string, msg?: string) => void
@@ -75,18 +81,40 @@ export const useUi = create<UiState>()((set, get) => ({
 
   login: (userId) => {
     const user = seedUsers.find((u) => u.id === userId) ?? seedUsers[0]
-    set({ session: user })
+    set({ session: { ...user, source: 'demo' } })
     get().pushToast('ok', `Signed in as ${user.name}`, `Role: ${user.role}`)
   },
 
+  loginLive: (u) => {
+    const seed = seedUsers.find((s) => s.role === u.role) ?? seedUsers[0]
+    set({
+      session: {
+        ...seed,
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        status: 'active',
+        lastActive: Date.now(),
+        source: 'live',
+      },
+    })
+    get().pushToast('ok', `Signed in as ${u.name}`, `Live API session · role: ${u.role}`)
+  },
+
   logout: () => {
+    if (get().session?.source === 'live') liveApi.logout()
     set({ session: null })
-    get().pushToast('info', 'Signed out', 'Demo session cleared')
+    get().pushToast('info', 'Signed out', 'Session cleared')
   },
 
   switchRole: (role) => {
     const cur = get().session
     if (!cur) return
+    if (cur.source === 'live') {
+      get().pushToast('info', 'Live session', 'Role switching is a demo-mode feature; roles come from the API in live mode')
+      return
+    }
     set({ session: { ...cur, role } })
     get().pushToast('info', `Viewing as ${role}`, 'RBAC permissions updated for this demo session')
   },

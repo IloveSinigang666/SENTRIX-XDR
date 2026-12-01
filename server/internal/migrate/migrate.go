@@ -4,17 +4,14 @@ package migrate
 
 import (
 	"context"
-	"embed"
 	"fmt"
 	"io/fs"
 	"sort"
-	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-)
 
-//go:embed ../migrations/*.sql
-var files embed.FS
+	"aegis/internal/migrations"
+)
 
 type migration struct {
 	name string
@@ -22,19 +19,18 @@ type migration struct {
 }
 
 func load() ([]migration, error) {
-	entries, err := fs.Glob(files, "../migrations/*.sql")
+	entries, err := fs.Glob(migrations.Files, "*.sql")
 	if err != nil {
 		return nil, err
 	}
 	sort.Strings(entries)
 	out := make([]migration, 0, len(entries))
 	for _, e := range entries {
-		b, err := files.ReadFile(e)
+		b, err := migrations.Files.ReadFile(e)
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", e, err)
 		}
-		name := strings.TrimPrefix(e, "../migrations/")
-		out = append(out, migration{name: name, sql: string(b)})
+		out = append(out, migration{name: e, sql: string(b)})
 	}
 	return out, nil
 }
