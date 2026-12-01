@@ -1,0 +1,53 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Shell } from './components/shell/Shell'
+import { LoginPage } from './components/shell/Login'
+import { Overview } from './features/overview/Overview'
+import { Endpoints } from './features/endpoints/Endpoints'
+import { EndpointDetail } from './features/endpoints/EndpointDetail'
+import { DetectionCenter } from './features/detections/DetectionCenter'
+import { ProcessExplorer } from './features/process/ProcessExplorer'
+import { EventExplorer } from './features/events/EventExplorer'
+import { Incidents } from './features/incidents/Incidents'
+import { ThreatIntel } from './features/intel/ThreatIntel'
+import { DetectionRules } from './features/rules/DetectionRules'
+import { ResponseCenter } from './features/response/ResponseCenter'
+import { AgentManagement } from './features/agents/AgentManagement'
+import { Reports } from './features/reports/Reports'
+import { AuditLog } from './features/audit/AuditLog'
+import { SettingsPage } from './features/settings/Settings'
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { refetchOnWindowFocus: false },
+  },
+})
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route element={<Shell />}>
+            <Route index element={<Overview />} />
+            <Route path="endpoints" element={<Endpoints />} />
+            <Route path="endpoints/:id" element={<EndpointDetail />} />
+            <Route path="detections" element={<DetectionCenter />} />
+            <Route path="process" element={<ProcessExplorer />} />
+            <Route path="events" element={<EventExplorer />} />
+            <Route path="incidents" element={<Incidents />} />
+            <Route path="intel" element={<ThreatIntel />} />
+            <Route path="rules" element={<DetectionRules />} />
+            <Route path="response" element={<ResponseCenter />} />
+            <Route path="agents" element={<AgentManagement />} />
+            <Route path="reports" element={<Reports />} />
+            <Route path="audit" element={<AuditLog />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </QueryClientProvider>
+  )
+}

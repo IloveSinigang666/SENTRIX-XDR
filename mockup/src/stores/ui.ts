@@ -1,0 +1,116 @@
+import { create } from 'zustand'
+import type { Notification, Role, User } from '../mock/types'
+import { seedNotifications, seedUsers } from '../mock/seed'
+import { uid } from '../lib/uid'
+
+export type ToastKind = 'ok' | 'warn' | 'err' | 'info'
+
+export interface Toast {
+  id: string
+  kind: ToastKind
+  title: string
+  msg?: string
+}
+
+interface UiState {
+  theme: 'dark' | 'light'
+  sidebarCollapsed: boolean
+  session: User | null
+  toasts: Toast[]
+  notifications: Notification[]
+  cmdkOpen: boolean
+  range: '24h' | '7d' | '30d'
+  toggleTheme: () => void
+  toggleSidebar: () => void
+  login: (userId: string) => void
+  logout: () => void
+  switchRole: (role: Role) => void
+  pushToast: (kind: ToastKind, title: string, msg?: string) => void
+  dismissToast: (id: string) => void
+  pushNotification: (n: { sev: Notification['sev']; title: string; body: string; route: string }) => void
+  markAllRead: () => void
+  markRead: (id: string) => void
+  setCmdk: (open: boolean) => void
+  setRange: (range: '24h' | '7d' | '30d') => void
+}
+
+function initialTheme(): 'dark' | 'light' {
+  try {
+    const stored = localStorage.getItem('aegis-theme')
+    if (stored === 'light' || stored === 'dark') return stored
+  } catch {
+    /* ignore */
+  }
+  return 'dark'
+}
+
+function applyTheme(theme: 'dark' | 'light') {
+  document.documentElement.classList.toggle('dark', theme === 'dark')
+  try {
+    localStorage.setItem('aegis-theme', theme)
+  } catch {
+    /* ignore */
+  }
+}
+
+const startTheme = initialTheme()
+applyTheme(startTheme)
+
+export const useUi = create<UiState>()((set, get) => ({
+  theme: startTheme,
+  sidebarCollapsed: false,
+  session: null,
+  toasts: [],
+  notifications: seedNotifications,
+  cmdkOpen: false,
+  range: '7d',
+
+  toggleTheme: () => {
+    const next = get().theme === 'dark' ? 'light' : 'dark'
+    applyTheme(next)
+    set({ theme: next })
+  },
+
+  toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+
+  login: (userId) => {
+    const user = seedUsers.find((u) => u.id === userId) ?? seedUsers[0]
+    set({ session: user })
+    get().pushToast('ok', `Signed in as ${user.name}`, `Role: ${user.role}`)
+  },
+
+  logout: () => {
+    set({ session: null })
+    get().pushToast('info', 'Signed out', 'Demo session cleared')
+  },
+
+  switchRole: (role) => {
+    const cur = get().session
+    if (!cur) return
+    set({ session: { ...cur, role } })
+    get().pushToast('info', `Viewing as ${role}`, 'RBAC permissions updated for this demo session')
+  },
+
+  pushToast: (kind, title, msg) => {
+    const id = uid('toast')
+    set((s) => ({ toasts: [...s.toasts, { id, kind, title, msg }] }))
+    setTimeout(() => {
+      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
+    }, 4200)
+  },
+
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  pushNotification: (n) => {
+    const notif: Notification = { ...n, id: uid('N'), ts: Date.now(), read: false }
+    set((s) => ({ notifications: [notif, ...s.notifications].slice(0, 50) }))
+  },
+
+  markAllRead: () => set((s) => ({ notifications: s.notifications.map((n) => ({ ...n, read: true })) })),
+
+  markRead: (id) => set((s) => ({ notifications: s.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)) })),
+
+  setCmdk: (open) => set({ cmdkOpen: open }),
+
+  setRange: (range) => set({ range }),
+}))

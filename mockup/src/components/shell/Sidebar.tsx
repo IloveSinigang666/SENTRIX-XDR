@@ -1,0 +1,147 @@
+import { NavLink } from 'react-router-dom'
+import {
+  Cpu, FileText, Flame, GitBranch, Globe, LayoutDashboard, ListChecks, Monitor,
+  PanelLeftClose, PanelLeftOpen, ScrollText, Search, Settings, Shield, ShieldAlert, Wrench,
+} from 'lucide-react'
+import { useUi } from '../../stores/ui'
+import { useData } from '../../stores/data'
+import { cn } from '../../lib/cn'
+import type { Role } from '../../mock/types'
+
+interface NavItem {
+  to: string
+  label: string
+  icon: typeof Monitor
+  badge?: number
+  adminOnly?: boolean
+}
+
+interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+export function Sidebar() {
+  const collapsed = useUi((s) => s.sidebarCollapsed)
+  const toggle = useUi((s) => s.toggleSidebar)
+  const role = useUi((s) => s.session?.role)
+
+  const detections = useData((s) => s.detections)
+  const incidents = useData((s) => s.incidents)
+  const proposals = useData((s) => s.proposals)
+
+  const newDets = detections.filter((d) => d.status === 'new').length
+  const openIncs = incidents.filter((i) => i.status === 'open' || i.status === 'investigating').length
+  const pendingProps = proposals.filter((p) => p.status === 'pending').length
+
+  const groups: NavGroup[] = [
+    {
+      label: 'Operations',
+      items: [
+        { to: '/', label: 'Overview', icon: LayoutDashboard },
+        { to: '/endpoints', label: 'Endpoints', icon: Monitor },
+      ],
+    },
+    {
+      label: 'Detect',
+      items: [
+        { to: '/detections', label: 'Detection Center', icon: ShieldAlert, badge: newDets },
+        { to: '/process', label: 'Process Explorer', icon: GitBranch },
+        { to: '/events', label: 'Event Explorer', icon: Search },
+        { to: '/incidents', label: 'Incidents', icon: Flame, badge: openIncs },
+      ],
+    },
+    {
+      label: 'Intelligence',
+      items: [
+        { to: '/intel', label: 'Threat Intelligence', icon: Globe },
+        { to: '/rules', label: 'Detection Rules', icon: ListChecks },
+      ],
+    },
+    {
+      label: 'Respond',
+      items: [{ to: '/response', label: 'Response Center', icon: Wrench, badge: pendingProps }],
+    },
+    {
+      label: 'Admin',
+      items: [
+        { to: '/agents', label: 'Agent Management', icon: Cpu },
+        { to: '/reports', label: 'Reports', icon: FileText },
+        { to: '/audit', label: 'Audit Log', icon: ScrollText, adminOnly: true },
+        { to: '/settings', label: 'Settings', icon: Settings },
+      ],
+    },
+  ]
+
+  const visible = (item: NavItem, r: Role | undefined) => !item.adminOnly || r === 'admin'
+
+  return (
+    <aside
+      className={cn(
+        'flex h-full flex-none flex-col border-r border-border bg-sidebar transition-[width] duration-150',
+        collapsed ? 'w-[58px]' : 'w-[226px]',
+      )}
+    >
+      <div className={cn('flex items-center gap-2.5 border-b border-border/70 px-3', collapsed ? 'justify-center py-3.5' : 'py-3')}>
+        <span className="flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-accent-soft text-accent">
+          <Shield size={17} strokeWidth={2.2} />
+        </span>
+        {!collapsed && (
+          <div className="min-w-0">
+            <div className="truncate text-[14px] font-bold leading-tight tracking-tight">
+              Aegis <span className="text-accent">EDR</span>
+            </div>
+            <div className="truncate text-[10px] text-fg-subtle">BLUE security lab</div>
+          </div>
+        )}
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-2 py-2">
+        {groups.map((g) => (
+          <div key={g.label} className="mb-1">
+            {!collapsed && <div className="px-2.5 pb-1 pt-2.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-fg-subtle">{g.label}</div>}
+            {collapsed && <div className="mx-2 my-2 border-t border-border/70 first:hidden" />}
+            {g.items.filter((i) => visible(i, role)).map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                title={collapsed ? item.label : undefined}
+                className={({ isActive }) =>
+                  cn(
+                    'mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[12.5px] font-medium transition-colors',
+                    collapsed && 'justify-center px-0',
+                    isActive ? 'bg-accent-soft text-accent' : 'text-fg-muted hover:bg-panel-2 hover:text-fg',
+                  )
+                }
+              >
+                <item.icon size={16} strokeWidth={2} className="flex-none" />
+                {!collapsed && <span className="truncate">{item.label}</span>}
+                {!collapsed && !!item.badge && (
+                  <span className="ml-auto rounded-full bg-err px-1.5 py-px text-[10px] font-bold leading-[14px] text-white">{item.badge}</span>
+                )}
+              </NavLink>
+            ))}
+          </div>
+        ))}
+      </nav>
+
+      <div className="border-t border-border/70 p-2">
+        {!collapsed && (
+          <div className="mb-2 rounded-lg border border-dashed border-border px-2.5 py-2">
+            <div className="text-[9.5px] font-bold uppercase tracking-widest text-warn">SIM · synthetic data</div>
+            <div className="mt-0.5 text-[10px] leading-snug text-fg-subtle">Interactive design mockup. Every value is generated for UI evaluation.</div>
+          </div>
+        )}
+        <button
+          onClick={toggle}
+          className={cn('flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[12px] font-medium text-fg-subtle hover:bg-panel-2 hover:text-fg', collapsed && 'justify-center px-0')}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          {!collapsed && 'Collapse'}
+        </button>
+      </div>
+    </aside>
+  )
+}

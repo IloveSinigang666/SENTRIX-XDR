@@ -1,0 +1,23 @@
+# web (React dashboard)
+node_modules/
+dist/
+test-results/
+playwright-report/
+blob-report/
+
+# Go
+server/bin/
+*.exe
+*.test
+*.out
+
+# environment & secrets
+.env
+*.local
+
+# local docker volumes
+deploy/data/
+
+# misc
+.DS_Store
+Thumbs.db
