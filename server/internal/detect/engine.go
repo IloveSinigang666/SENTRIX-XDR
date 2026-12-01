@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"aegis/internal/store"
 )
 
 type RuleSpec struct {
@@ -33,11 +35,12 @@ type Threshold struct {
 
 type Engine struct {
 	pool      *pgxpool.Pool
+	store     *store.Store
 	watermark time.Time
 }
 
 func New(pool *pgxpool.Pool) *Engine {
-	return &Engine{pool: pool, watermark: time.Now().Add(-5 * time.Minute)}
+	return &Engine{pool: pool, store: store.New(pool), watermark: time.Now().Add(-5 * time.Minute)}
 }
 
 // RunOnce evaluates all enabled rules against events since the watermark.
@@ -52,6 +55,11 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 	}
 	if err := e.matchIocs(ctx); err != nil {
 		return fmt.Errorf("iocs: %w", err)
+	}
+	if created, joined, err := e.store.CorrelateDetections(ctx); err != nil {
+		return fmt.Errorf("correlate: %w", err)
+	} else if created > 0 || joined > 0 {
+		log.Printf("detect: correlation created %d, joined %d incident(s)", created, joined)
 	}
 	if err := e.rescore(ctx); err != nil {
 		return fmt.Errorf("rescore: %w", err)

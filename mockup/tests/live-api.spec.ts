@@ -71,5 +71,21 @@ test('live api mode renders server data', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Detection Rules' })).toBeVisible()
   await expect(page.getByText('New service installed')).toBeVisible({ timeout: 8000 })
 
+  /* Phase 4: live Incidents — correlation-engine output */
+  await page.getByRole('link', { name: /Incidents/ }).click()
+  await expect(page.getByRole('heading', { name: 'Incidents' })).toBeVisible()
+  await expect(page.getByText('correlation engine', { exact: false })).toBeVisible({ timeout: 8000 })
+  const incRows = await page.locator('tbody tr, button:has-text("Multi-signal")').count()
+  if (incRows > 0) {
+    await expect(page.getByText('Linked detections', { exact: false }).first()).toBeVisible()
+  }
+
+  /* Phase 4: live Reports — generate + preview from real tables */
+  await page.getByRole('link', { name: /^Reports$/ }).click()
+  await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible()
+  await page.getByRole('button', { name: /Generate Security posture/i }).click()
+  await expect(page.getByText('AEGIS EDR', { exact: false }).first()).toBeVisible({ timeout: 8000 })
+  await page.keyboard.press('Escape')
+
   expect(errors, `console/page errors:\n${errors.join('\n')}`).toEqual([])
 })

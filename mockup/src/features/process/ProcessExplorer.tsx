@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Cpu, ExternalLink, GitBranch, Network, Search, ShieldAlert, ShieldOff, Wrench } from 'lucide-react'
 import { useData } from '../../stores/data'
 import { useUi } from '../../stores/ui'
+import { LiveProcessExplorer } from './LiveProcessExplorer'
 import { ProcessTree } from '../../components/ProcessTree'
 import { Button, EmptyState, inputCls, KV, Mono, PageHead, SectionTitle, SevBadge, Select } from '../../components/ui'
 import type { ProcessNode } from '../../mock/types'
@@ -52,6 +53,9 @@ export function ProcessExplorer() {
   const withDets = nodes.filter((n) => !!n.dets?.length).length
   const actor = session?.name ?? 'demo'
   const canRespond = can(session?.role, 'respond')
+  const source = useUi((s) => s.session?.source)
+  /* Live API session (Phase 4): graph from stored process_create events. */
+  if (source === 'live') return <LiveProcessExplorer />
 
   return (
     <div>

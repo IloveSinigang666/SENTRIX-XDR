@@ -80,6 +80,10 @@ func (s *Server) Routes() http.Handler {
 			r.Get("/detections", s.handleListDetections)
 			r.Get("/rules", s.handleListRules)
 			r.Get("/iocs", s.handleListIocs)
+			r.Get("/incidents", s.handleListIncidents)
+			r.Get("/reports", s.handleListReports)
+			r.Get("/reports/{id}", s.handleGetReport)
+			r.Get("/endpoints/{id}/process-graph", s.handleProcessGraph)
 
 			// write: analyst and above
 			r.With(s.requireRole("analyst")).Patch("/detections/{id}/status", s.handleDetectionStatus)
@@ -87,6 +91,9 @@ func (s *Server) Routes() http.Handler {
 			r.With(s.requireRole("analyst")).Patch("/rules/{id}/enabled", s.handleRuleEnabled)
 			r.With(s.requireRole("analyst")).Post("/rules/import", s.handleImportSigma)
 			r.With(s.requireRole("analyst")).Post("/iocs", s.handleCreateIoc)
+			r.With(s.requireRole("analyst")).Patch("/incidents/{id}/status", s.handleIncidentStatus)
+			r.With(s.requireRole("analyst")).Post("/incidents/{id}/notes", s.handleIncidentNote)
+			r.With(s.requireRole("analyst")).Post("/reports", s.handleCreateReport)
 
 			// enrollment management: admin only (locked decision: RBAC day one)
 			r.Route("/enrollment", func(r chi.Router) {

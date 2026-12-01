@@ -538,6 +538,10 @@ func (s *Store) Overview(ctx context.Context) (OverviewStats, error) {
 		`SELECT count(*) FROM detections WHERE status IN ('new','in_progress')`).Scan(&st.Detections); err != nil {
 		return st, err
 	}
+	if err := s.Pool.QueryRow(ctx,
+		`SELECT count(*) FROM incidents WHERE status IN ('open','investigating')`).Scan(&st.Incidents); err != nil {
+		return st, err
+	}
 
 	healthRows, err := s.Pool.Query(ctx, `SELECT health, count(*) FROM endpoints GROUP BY health`)
 	if err != nil {

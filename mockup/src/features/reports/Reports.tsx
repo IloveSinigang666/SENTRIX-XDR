@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { useData } from '../../stores/data'
 import { useUi } from '../../stores/ui'
+import { LiveReports } from './LiveReports'
 import { can } from '../../lib/rbac'
 import type { Report } from '../../mock/types'
 import { ago, fmtDate, fmtTime } from '../../lib/time'
@@ -45,6 +46,9 @@ export function Reports() {
 
   const actor = session?.name ?? 'demo'
   const canWrite = can(session?.role, 'write')
+  const source = useUi((s) => s.session?.source)
+  /* Live API session (Phase 4): reports computed from real tables. */
+  if (source === 'live') return <LiveReports />
 
   const completed = reports.filter((r) => r.status === 'completed')
   const running = reports.filter((r) => r.status !== 'completed')

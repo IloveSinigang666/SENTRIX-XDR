@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { CheckSquare, ChevronRight, Flame, MessageSquarePlus, Search, ShieldOff, Square } from 'lucide-react'
 import { useData } from '../../stores/data'
 import { useUi } from '../../stores/ui'
+import { LiveIncidents } from './LiveIncidents'
 import { can } from '../../lib/rbac'
 import { ago, fmtTime } from '../../lib/time'
 import { cn } from '../../lib/cn'
@@ -39,6 +40,10 @@ export function Incidents() {
   useEffect(() => {
     if (focusId) setSelectedId(focusId)
   }, [focusId])
+
+  const source = useUi((s) => s.session?.source)
+  /* Live API session (Phase 4): correlation-engine incidents. */
+  if (source === 'live') return <LiveIncidents />
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()

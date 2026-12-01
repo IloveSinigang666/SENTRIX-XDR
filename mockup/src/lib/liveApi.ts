@@ -139,6 +139,59 @@ export const liveApi = {
     call<LiveRule>('/api/rules/import', { method: 'POST', body: JSON.stringify({ content }) }),
 
   iocs: () => call<{ items: LiveIoc[] }>('/api/iocs'),
+
+  /* ----- Phase 4: investigation plane ----- */
+
+  incidents: (params: { status?: string; limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v) qs.set(k, String(v))
+    return call<{ items: LiveIncident[]; total: number }>(`/api/incidents?${qs}`)
+  },
+
+  setIncidentStatus: (id: string, status: LiveIncident['status']) =>
+    call<LiveIncident>(`/api/incidents/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+
+  addIncidentNote: (id: string, text: string) =>
+    call<LiveIncident>(`/api/incidents/${id}/notes`, { method: 'POST', body: JSON.stringify({ text }) }),
+
+  processGraph: (endpointId: string) =>
+    call<LiveProcessGraph>(`/api/endpoints/${endpointId}/process-graph`),
+
+  reports: () => call<{ items: LiveReport[] }>('/api/reports'),
+
+  report: (id: string) => call<LiveReport>(`/api/reports/${id}`),
+
+  createReport: (name: string, type: string) =>
+    call<LiveReport>('/api/reports', { method: 'POST', body: JSON.stringify({ name, type }) }),
+}
+
+export type LiveIncident = {
+  id: string
+  title: string
+  sev: 'low' | 'medium' | 'high' | 'critical'
+  status: 'open' | 'investigating' | 'contained' | 'closed'
+  endpointIds: string[]
+  detectionIds: string[]
+  summary: string
+  timeline: { ts: string; who?: string; text?: string; kind?: string }[]
+  notes: { ts: string; who: string; text: string }[]
+  openedAt: string
+  updatedAt: string
+}
+
+export type LiveProcessGraph = {
+  nodes: { pid: string; image: string; user?: string; cmdline?: string; count: number; risk?: string }[]
+  edges: { from: string; to: string }[]
+}
+
+export type LiveReport = {
+  id: string
+  name: string
+  type: string
+  status: string
+  body?: string
+  createdBy: string
+  createdAt: string
 }
 
 export type LiveDetection = {
