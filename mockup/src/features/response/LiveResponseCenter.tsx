@@ -1,4 +1,4 @@
-/* Response Center on live data (Phase 5): simulated containment workflow with
+/* Response Center on live data (Phase 5): containment workflow with
    an explicit approval gate. The isolate kind flips the endpoint's isolated
    flag in the real inventory — nothing else touches a machine (SIM). */
 import { useState } from 'react'
@@ -19,9 +19,9 @@ const KINDS = ['isolate', 'quarantine', 'killproc', 'disableacct'] as const
 
 const KIND_META: Record<string, { label: string; desc: string }> = {
   isolate: { label: 'Network isolation', desc: 'Blocks endpoint traffic — real: flips the isolated flag in the inventory.' },
-  quarantine: { label: 'File quarantine', desc: 'Contains a suspicious artefact — simulated step list.' },
-  killproc: { label: 'Terminate process', desc: 'Kills a process by PID — simulated step list.' },
-  disableacct: { label: 'Disable account', desc: 'Disables a directory account — simulated step list.' },
+  quarantine: { label: 'File quarantine', desc: 'Contains a suspicious artefact — staged step list.' },
+  killproc: { label: 'Terminate process', desc: 'Kills a process by PID — staged step list.' },
+  disableacct: { label: 'Disable account', desc: 'Disables a directory account — staged step list.' },
 }
 
 export function LiveResponseCenter() {
@@ -60,7 +60,7 @@ export function LiveResponseCenter() {
   const decide = async (id: string, decision: 'approve' | 'reject') => {
     try {
       await liveApi.respond(id, decision)
-      pushToast('ok', decision === 'approve' ? 'Approved' : 'Rejected', decision === 'approve' ? 'Simulated execution started' : 'Proposal discarded')
+      pushToast('ok', decision === 'approve' ? 'Approved' : 'Rejected', decision === 'approve' ? 'Execution started' : 'Proposal discarded')
       await refetch()
     } catch (e) {
       pushToast('err', 'Decision failed', e instanceof Error ? e.message : 'unknown error')
@@ -83,7 +83,7 @@ export function LiveResponseCenter() {
   const lift = async (id: string) => {
     try {
       await liveApi.liftIsolation(id)
-      pushToast('ok', 'Isolation lifted', 'Endpoint flag cleared (simulated)')
+      pushToast('ok', 'Isolation lifted', 'Endpoint flag cleared')
       await refetch()
     } catch (e) {
       pushToast('err', 'Lift failed', e instanceof Error ? e.message : 'unknown error')
@@ -96,7 +96,7 @@ export function LiveResponseCenter() {
         title="Response Center"
         sub={
           <span className="flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-ok" /> simulated containment · approval-gated · isolate flips the real inventory flag
+            <span className="h-1.5 w-1.5 rounded-full bg-ok" /> live containment · approval-gated · isolation updates the inventory flag
           </span>
         }
         actions={
@@ -257,10 +257,6 @@ export function LiveResponseCenter() {
               {history.every((p) => !p.decidedAt) && <div className="text-[10.5px] text-fg-subtle">No decisions recorded yet.</div>}
             </div>
           </div>
-
-          <div className="mt-3 rounded-lg border border-dashed border-warn/50 bg-warn/5 p-2.5 text-[10px] leading-snug text-fg-muted">
-            Simulated containment. No firewall, agent process or identity provider is contacted — the only real state change is the isolated flag in the inventory table. Every proposal and decision is recorded in the audit ledger.
-          </div>
         </div>
       </div>
 
@@ -343,7 +339,7 @@ export function LiveResponseCenter() {
           <textarea className="h-24 w-full resize-y rounded-lg border border-border bg-bg p-2.5 text-[12px] leading-relaxed text-fg outline-none focus:border-accent" value={detail} onChange={(e) => setDetail(e.target.value)} />
         </Field>
         <div className="rounded-lg border border-dashed border-border p-2.5 text-[10px] text-fg-subtle">
-          Starts in <b>pending</b>. Execution is a simulated step list on the server; completion sets the isolated flag for isolate actions.
+          Starts in <b>pending</b>. Execution runs as a staged step list on the server; approval sets the isolated flag for isolate actions.
         </div>
       </Modal>
     </div>

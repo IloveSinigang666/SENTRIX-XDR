@@ -43,28 +43,28 @@
   color-scheme: light;
 }
 
-/* Dark theme — designed as dark-gray, not an inverted light theme.
-   Elevation is expressed by surface lightness (shadows vanish on dark):
-   backdrop < bg (wells) < sidebar < panel < panel-2, each step lighter.
-   Text: soft off-white for titles, grey for body; accent desaturated so it
-   stops vibrating. All body-text pairs hold >= 4.5:1 (verified). */
+/* Dark theme — near-black operations-console look: warm neutral surfaces
+   (no blue cast), hairline borders, and a chartreuse accent as the single
+   energetic hue. Elevation is expressed by surface lightness (shadows vanish
+   on dark): backdrop < bg (wells) < sidebar < panel < panel-2, each lighter.
+   All body-text pairs hold >= 4.5:1 on these surfaces. */
 .dark {
-  --bg: #101319;
-  --backdrop: #08090d;
-  --panel: #1d232e;
-  --panel-2: #262d3a;
-  --sidebar: #161a21;
-  --border: #343c4c;
-  --fg: #e9ebee;
-  --fg-muted: #a3abb8;
-  --fg-subtle: #818b9a;
-  --accent: #9a9ee0;
-  --accent-soft: rgba(154, 158, 224, 0.16);
-  --accent-contrast: #0e1016;
-  --ok: #31c48d;
-  --warn: #e5a03c;
-  --err: #e46666;
-  --info: #6f9cde;
+  --bg: #0c0c0e;
+  --backdrop: #050506;
+  --panel: #161619;
+  --panel-2: #1d1d21;
+  --sidebar: #0f0f11;
+  --border: #26262b;
+  --fg: #f1f1ee;
+  --fg-muted: #a8a8af;
+  --fg-subtle: #75757d;
+  --accent: #d4e04a;
+  --accent-soft: rgba(212, 224, 74, 0.12);
+  --accent-contrast: #171806;
+  --ok: #4ade80;
+  --warn: #f5b544;
+  --err: #f26d6d;
+  --info: #6cc3ee;
   color-scheme: dark;
 }
 
@@ -92,6 +92,15 @@ body {
     var(--backdrop);
 }
 
+/* Dark: keep the bezel near-black like the reference console — just a faint
+   chartreuse bloom so the floating window reads as lit, not glowing. */
+.dark .app-backdrop {
+  background:
+    radial-gradient(1100px 520px at 18% -12%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
+    radial-gradient(900px 480px at 92% 108%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 60%),
+    var(--backdrop);
+}
+
 /* Login page backdrop — warmer, pastel-leaning glow (reference-style). */
 .login-backdrop {
   background:
@@ -108,7 +117,7 @@ body {
     radial-gradient(420px 300px at 82% 12%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 66%),
     radial-gradient(380px 280px at 8% 88%, color-mix(in srgb, var(--info) 18%, transparent), transparent 62%),
     radial-gradient(300px 220px at 96% 82%, color-mix(in srgb, var(--warn) 12%, transparent), transparent 60%),
-    linear-gradient(160deg, #10141d 0%, #0b0e14 58%, #090c11 100%);
+    linear-gradient(160deg, #111113 0%, #0b0b0d 58%, #08080a 100%);
 }
 
 /* Glass chips floating over the login visual. */
@@ -146,10 +155,10 @@ body {
   --sev-low: #2563eb;
 }
 .dark {
-  --sev-critical: #e46666;
-  --sev-high: #ef8350;
-  --sev-medium: #e5a03c;
-  --sev-low: #6f9cde;
+  --sev-critical: #ef6b6b;
+  --sev-high: #f28c5a;
+  --sev-medium: #f0b13e;
+  --sev-low: #6fb7ee;
 }
 
 .sev-critical {

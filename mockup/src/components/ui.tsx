@@ -37,7 +37,7 @@ export function Button({
       className={cn(base, variants[variant], sizes[size], disabled && 'opacity-40 cursor-not-allowed', className)}
       onClick={disabled ? undefined : onClick}
       disabled={disabled}
-      title={title ?? (disabled ? 'Requires a higher role (demo RBAC)' : undefined)}
+      title={title ?? (disabled ? 'Requires a higher role' : undefined)}
     >
       {children}
     </button>

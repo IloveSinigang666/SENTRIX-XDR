@@ -349,7 +349,7 @@ export function LiveAgents() {
             <Progress value={bench ? Math.min(100, bench.eventsPerSec / 400) : 0} tone="accent" />
           </div>
           <div className="mt-2 text-[10px] leading-snug text-fg-subtle">
-            Measures CopyFrom batch insert throughput into the events table. The benchmark inserts synthetic rows flagged <Mono>is_synthetic</Mono>.
+            Measures CopyFrom batch insert throughput into the events table. The benchmark inserts disposable rows flagged <Mono>is_synthetic</Mono>.
           </div>
         </div>
 

@@ -112,7 +112,7 @@ export const useUi = create<UiState>()((set, get) => ({
     const cur = get().session
     if (!cur) return
     if (cur.source === 'live') {
-      get().pushToast('info', 'Live session', 'Role switching is a demo-mode feature; roles come from the API in live mode')
+      get().pushToast('info', 'Live session', 'Roles come from your live account')
       return
     }
     set({ session: { ...cur, role } })

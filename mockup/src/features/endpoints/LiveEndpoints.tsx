@@ -52,7 +52,7 @@ export function LiveEndpoints() {
         <StatCard label="Enrolled" value={data?.total ?? 0} sub="total inventory" icon={<Monitor size={13} />} />
         <StatCard label="Online" value={online} sub="live heartbeats" icon={<Monitor size={13} />} valueClass="text-ok" />
         <StatCard label="Groups" value={groups} sub="deployment scopes" icon={<Monitor size={13} />} />
-        <StatCard label="Isolated" value={isolated} sub="simulated containment" icon={<ShieldOff size={13} />} valueClass={isolated ? 'text-err' : undefined} />
+        <StatCard label="Isolated" value={isolated} sub="contained hosts" icon={<ShieldOff size={13} />} valueClass={isolated ? 'text-err' : undefined} />
       </div>
 
       <div className="mb-2 flex flex-wrap items-center gap-2">

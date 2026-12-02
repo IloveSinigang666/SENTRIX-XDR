@@ -373,7 +373,7 @@ export function LiveSettings() {
       >
         <Field label="Full name"><input className={inputCls} placeholder="e.g. K. Alvarez" value={uName} onChange={(e) => setUName(e.target.value)} /></Field>
         <Field label="Email"><input className={inputCls} placeholder="name@corp.local" value={uEmail} onChange={(e) => setUEmail(e.target.value)} /></Field>
-        <Field label="Role" hint="New accounts use the lab password aegis-demo until changed by an operator.">
+        <Field label="Role" hint="New accounts start with a temporary password - change it on first login.">
           <Select ariaLabel="Role" value={uRole} onChange={(v) => setURole(v as LiveUser['role'])} options={[{ value: 'analyst', label: 'Analyst' }, { value: 'viewer', label: 'Viewer' }, { value: 'admin', label: 'Administrator' }]} className="w-full" />
         </Field>
         {!isAdmin && <EmptyState title="Read-only" sub="Administrator role required." icon={<Users size={16} />} />}

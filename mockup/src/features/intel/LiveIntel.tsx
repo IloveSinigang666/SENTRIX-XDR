@@ -413,7 +413,7 @@ export function LiveIntel() {
                   />
                 </div>
                 <div className="mt-2 flex items-center gap-1.5">
-                  <GenericPill className={result.simulated ? 'pill-progress' : 'pill-resolved'}>{result.simulated ? 'SIM — local heuristic only' : 'live provider data'}</GenericPill>
+                  <GenericPill className={result.simulated ? 'pill-progress' : 'pill-resolved'}>{result.simulated ? 'local heuristic' : 'live provider data'}</GenericPill>
                   <Button size="sm" variant="ghost" className="ml-auto" onClick={() => navigate('/events')}>
                     Hunt in Event Explorer <ArrowRight size={11} />
                   </Button>

@@ -158,7 +158,7 @@ func Enrich(ctx context.Context, localGet func(value string) (verdict string, co
 		res.Sources = []string{"local-feed(sim)"}
 		res.Verdict = "unknown"
 		res.Confidence = 0
-		res.Context = "No record in the local feed and no provider keys configured — simulated no-match."
+		res.Context = "No record in the local feed and no provider keys configured — local heuristic no-match."
 	}
 	return res
 }

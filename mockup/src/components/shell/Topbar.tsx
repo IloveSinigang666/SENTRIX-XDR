@@ -126,10 +126,12 @@ export function Topbar() {
             <>
               <div className="fixed inset-0 z-40" onClick={() => setUserOpen(false)} />
               <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-[230px] overflow-hidden rounded-xl border border-border bg-panel p-1.5 shadow-2xl anim-fade">
+                {session?.source === 'demo' && (
                 <div className="px-2 py-1.5 text-[10px] font-bold uppercase tracking-widest text-fg-subtle">
                   <span className="flex items-center gap-1.5"><UserCog size={11} /> Switch demo role</span>
                 </div>
-                {(['admin', 'analyst', 'viewer'] as const).map((r) => (
+                )}
+                {session?.source === 'demo' && (['admin', 'analyst', 'viewer'] as const).map((r) => (
                   <button
                     key={r}
                     onClick={() => { switchRole(r); setUserOpen(false) }}
@@ -142,17 +144,19 @@ export function Topbar() {
                     {session?.role === r && <span className="text-[10px] uppercase tracking-wide">current</span>}
                   </button>
                 ))}
-                <div className="my-1 border-t border-border" />
+                {session?.source === 'demo' && <div className="my-1 border-t border-border" />}
                 <button
                   onClick={() => { logout(); setUserOpen(false); navigate('/login') }}
                   className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] font-medium text-err hover:bg-err/10"
                 >
                   <LogOut size={13} /> Sign out
                 </button>
+                {session?.source === 'demo' && (
                 <div className="px-2 pb-1 pt-2 text-[10px] leading-snug text-fg-subtle">
                   <ShieldAlert size={10} className="mr-1 inline" />
                   RBAC is simulated in this mockup.
                 </div>
+                )}
               </div>
             </>
           )}

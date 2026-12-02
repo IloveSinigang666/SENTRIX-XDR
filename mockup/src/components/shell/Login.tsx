@@ -172,7 +172,7 @@ export function LoginPage() {
           {/* live mode note */}
           {liveMode && (
             <p className="mt-4 px-1 text-[10.5px] leading-snug text-fg-subtle">
-              Real JWT auth against the Go control plane at <span className="font-mono text-fg-muted">{API_URL.replace('http://', '')}</span>. Seeded password: <span className="font-mono text-fg-muted">aegis-demo</span>
+              Real JWT auth against the Go control plane at <span className="font-mono text-fg-muted">{API_URL.replace('http://', '')}</span>
             </p>
           )}
 
