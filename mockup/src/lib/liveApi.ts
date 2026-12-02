@@ -12,6 +12,37 @@ export type LiveUser = {
   name: string
   role: 'admin' | 'analyst' | 'viewer'
   status: string
+  lastActiveAt?: string | null
+  createdAt?: string
+}
+
+export type LiveEnrollmentCode = {
+  code: string
+  createdBy?: string | null
+  createdAt: string
+  expiresAt: string
+  status: 'pending' | 'used' | 'revoked' | 'expired'
+  redeemedBy?: string | null
+  redeemedAt?: string | null
+}
+
+export type LiveAuditEntry = {
+  id: string
+  ts: string
+  actor: string
+  action: string
+  target: string
+  result: 'success' | 'warning' | 'failure'
+  ip: string
+  prevHash: string
+  hash: string
+}
+
+export type LiveAuditIntegrity = {
+  ok: boolean
+  head: string
+  brokenAt?: string
+  entries: number
 }
 
 export type LiveEndpoint = {
@@ -113,7 +144,37 @@ export const liveApi = {
 
   endpoint: (id: string) => call<LiveEndpoint>(`/api/endpoints/${id}`),
 
-  events: (params: { endpointId?: string; type?: string; q?: string; limit?: number; offset?: number } = {}) => {
+  revokeEndpoint: (id: string) =>
+    call<LiveEndpoint>(`/api/endpoints/${id}/revoke`, { method: 'POST' }),
+
+  // Admin: bulk-delete events. Omitted fields mean "no restriction" — an
+  // empty scope clears the whole table, so the UI must confirm.
+  purgeEvents: (scope: { before?: string; types?: string[]; syntheticOnly?: boolean } = {}) =>
+    call<{ deleted: number }>('/api/events/purge', {
+      method: 'POST',
+      body: JSON.stringify(scope),
+    }),
+
+  enrollmentCodes: () => call<{ items: LiveEnrollmentCode[] }>('/api/enrollment/codes'),
+
+  revokeEnrollment: (code: string) =>
+    call<{ status: string }>(`/api/enrollment/codes/${encodeURIComponent(code)}`, { method: 'DELETE' }),
+
+  users: () => call<{ items: LiveUser[] }>('/api/users'),
+
+  createUser: (name: string, email: string, role: LiveUser['role']) =>
+    call<LiveUser>('/api/users', { method: 'POST', body: JSON.stringify({ name, email, role }) }),
+
+  updateUser: (id: string, patch: { role?: LiveUser['role']; status?: 'active' | 'disabled' }) =>
+    call<LiveUser>(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+
+  audit: (params: { q?: string; result?: string; limit?: number } = {}) => {
+    const qs = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v) qs.set(k, String(v))
+    return call<{ items: LiveAuditEntry[]; integrity: LiveAuditIntegrity }>(`/api/audit?${qs}`)
+  },
+
+  events: (params: { endpointId?: string; type?: string; q?: string; since?: string; limit?: number; offset?: number } = {}) => {
     const qs = new URLSearchParams()
     for (const [k, v] of Object.entries(params)) if (v) qs.set(k, String(v))
     return call<{ items: LiveEvent[]; total: number }>(`/api/events?${qs}`)
@@ -130,7 +191,23 @@ export const liveApi = {
   setDetectionStatus: (id: string, status: LiveDetection['status']) =>
     call<LiveDetection>(`/api/detections/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
 
+  addDetectionNote: (id: string, text: string) =>
+    call<LiveDetection>(`/api/detections/${id}/notes`, { method: 'POST', body: JSON.stringify({ text }) }),
+
+  escalateDetection: (id: string) =>
+    call<LiveIncident>(`/api/detections/${id}/escalate`, { method: 'POST' }),
+
   rules: () => call<{ items: LiveRule[] }>('/api/rules'),
+
+  createRule: (input: {
+    name: string
+    format?: string
+    severity?: LiveRule['severity']
+    mitre?: string
+    content?: string
+    enabled?: boolean
+    spec: { match: { type: string; field: string; op: string; value: string } }
+  }) => call<LiveRule>('/api/rules', { method: 'POST', body: JSON.stringify(input) }),
 
   setRuleEnabled: (id: string, enabled: boolean) =>
     call<LiveRule>(`/api/rules/${id}/enabled`, { method: 'PATCH', body: JSON.stringify({ enabled }) }),
@@ -139,6 +216,8 @@ export const liveApi = {
     call<LiveRule>('/api/rules/import', { method: 'POST', body: JSON.stringify({ content }) }),
 
   iocs: () => call<{ items: LiveIoc[] }>('/api/iocs'),
+
+  iocProviders: () => call<{ items: IocProvider[] }>('/api/iocs/providers'),
 
   /* ----- Phase 4: investigation plane ----- */
 
@@ -227,8 +306,40 @@ export type LiveIncident = {
   updatedAt: string
 }
 
+export type LiveProcessNet = {
+  destination: string
+  port: string
+  protocol?: string
+  source?: string
+}
+
+export type LiveProcessDetection = {
+  id: string
+  title: string
+  sev: 'low' | 'medium' | 'high' | 'critical'
+  status: string
+  ts: string
+}
+
+export type LiveProcessNode = {
+  id: string
+  pid: string
+  ppid?: string
+  image: string
+  path?: string
+  user?: string
+  cmdline?: string
+  started?: string
+  hash?: string
+  signed?: boolean
+  count: number
+  risk?: string
+  net?: LiveProcessNet[]
+  detections?: LiveProcessDetection[]
+}
+
 export type LiveProcessGraph = {
-  nodes: { pid: string; image: string; user?: string; cmdline?: string; count: number; risk?: string }[]
+  nodes: LiveProcessNode[]
   edges: { from: string; to: string }[]
 }
 
@@ -254,6 +365,7 @@ export type LiveDetection = {
   description: string
   evidence: unknown
   mitre: string
+  notes?: { ts: string; who: string; text: string }[]
   ts: string
   updatedAt: string
 }
@@ -282,4 +394,11 @@ export type LiveIoc = {
   source: string
   context: string
   firstSeen: string
+}
+
+export type IocProvider = {
+  name: string
+  envKey: string
+  kind: string
+  enabled: boolean
 }

@@ -39,7 +39,7 @@ export function Topbar() {
   }
 
   return (
-    <header className="flex h-[50px] flex-none items-center gap-3 border-b border-border bg-panel px-3.5">
+    <header className="flex h-[52px] flex-none items-center gap-3 border-b border-border/60 px-4">
       <button
         onClick={() => setCmdk(true)}
         className="group flex h-8 max-w-[460px] flex-1 items-center gap-2 rounded-lg border border-border bg-bg px-2.5 text-[12px] text-fg-subtle hover:border-fg-subtle"
@@ -52,7 +52,7 @@ export function Topbar() {
       <div className="ml-auto flex items-center gap-1.5">
         <span className="mr-1 hidden items-center gap-1.5 rounded-full border border-border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle md:flex">
           <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-ok" />
-          live sim
+          {session?.source === 'live' ? 'live api' : 'live sim'}
         </span>
 
         {/* notifications */}
@@ -65,7 +65,7 @@ export function Topbar() {
           >
             <Bell size={16} />
             {unread > 0 && (
-              <span className="absolute right-1 top-1 flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-err px-0.5 text-[9px] font-bold text-white">{unread}</span>
+              <span className="absolute right-1 top-1 flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-err px-0.5 text-[9px] font-bold text-accent-contrast">{unread}</span>
             )}
           </button>
           {notifOpen && (

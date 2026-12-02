@@ -25,7 +25,7 @@ export function Button({
 }) {
   const base = 'inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap border'
   const variants: Record<BtnVariant, string> = {
-    primary: 'bg-accent text-white border-accent hover:opacity-90',
+    primary: 'bg-accent text-accent-contrast border-accent hover:opacity-90',
     default: 'bg-panel-2 text-fg border-border hover:border-fg-subtle',
     ghost: 'bg-transparent text-fg-muted border-transparent hover:bg-panel-2 hover:text-fg',
     danger: 'bg-transparent text-err border-err/60 hover:bg-err/10',
@@ -334,7 +334,7 @@ export function CopyBtn({ text, label }: { text: string; label?: string }) {
 }
 
 /* ---------- json viewer ---------- */
-export function JsonView({ value }: { value: unknown }) {
+export function JsonView({ value, className = 'max-h-72', wrap = false }: { value: unknown; className?: string; wrap?: boolean }) {
   const raw = JSON.stringify(value, null, 2)
   const html = raw
     .replace(/&/g, '&amp;')
@@ -345,7 +345,7 @@ export function JsonView({ value }: { value: unknown }) {
     )
     .replace(/\b(true|false|null)\b/g, '<span class="text-[#c084fc]">$1</span>')
     .replace(/\b(-?\d+(?:\.\d+)?)\b/g, '<span class="text-[color:var(--warn)]">$1</span>')
-  return <pre className="max-h-72 overflow-auto rounded-lg border border-border bg-bg p-3 font-mono text-[11px] leading-relaxed" dangerouslySetInnerHTML={{ __html: html }} />
+  return <pre className={cn('overflow-auto rounded-lg border border-border bg-bg p-3 font-mono text-[11px] leading-relaxed', wrap && 'whitespace-pre-wrap break-all', className)} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 /* ---------- misc ---------- */
@@ -376,7 +376,7 @@ export function SectionTitle({ children, right }: { children: ReactNode; right?:
 export function Avatar({ name, className }: { name: string; className?: string }) {
   const initials = name.split(/[\s.]+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase()
   return (
-    <span className={cn('flex h-7 w-7 flex-none items-center justify-center rounded-full bg-accent text-[10.5px] font-bold text-white', className)}>{initials}</span>
+    <span className={cn('flex h-7 w-7 flex-none items-center justify-center rounded-full bg-accent text-[10.5px] font-bold text-accent-contrast', className)}>{initials}</span>
   )
 }
 

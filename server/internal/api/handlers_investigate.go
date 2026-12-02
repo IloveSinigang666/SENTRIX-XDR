@@ -44,6 +44,7 @@ func (s *Server) handleIncidentStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "update failed")
 		return
 	}
+	s.audit(r, "INCIDENT_STATUS", r.PathValue("id")+" → "+in.Status, "success")
 	writeJSON(w, http.StatusOK, map[string]string{"status": in.Status})
 }
 
@@ -67,6 +68,7 @@ func (s *Server) handleIncidentNote(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "incident query failed")
 		return
 	}
+	s.audit(r, "INCIDENT_NOTE", inc.ID, "success")
 	writeJSON(w, http.StatusOK, inc)
 }
 
@@ -109,6 +111,7 @@ func (s *Server) handleCreateReport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "report persist failed")
 		return
 	}
+	s.audit(r, "REPORT_CREATE", rep.Name, "success")
 	writeJSON(w, http.StatusCreated, rep)
 }
 
@@ -128,7 +131,7 @@ func (s *Server) handleGetReport(w http.ResponseWriter, r *http.Request) {
 /* ---------------- process graph ---------------- */
 
 func (s *Server) handleProcessGraph(w http.ResponseWriter, r *http.Request) {
-	g, err := s.store.ProcessGraph(r.Context(), r.PathValue("id"), 500)
+	g, err := s.store.ProcessGraph(r.Context(), r.PathValue("id"), 2000)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "graph build failed")
 		return

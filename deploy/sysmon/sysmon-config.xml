@@ -1,0 +1,86 @@
+<!--
+  Aegis EDR - Sysmon configuration (lab/EDR tuning)
+
+  Philosophy: process creation (EID 1) is the core signal, so it is logged
+  with no filters. Other high-value / low-volume types (driver load, remote
+  thread, WMI, pipes, file delete, process tampering) are also unfiltered.
+  Only known-noisy types carry exclude rules below.
+
+  Event types WITHOUT a tag in this file default to "log everything", so the
+  agent's sysmonTypes map (agent/internal/agent/collect.go) keeps receiving:
+    1 process_create    5 process_terminate  6 driver_load
+    8 remote_thread     9 raw_access         15 file_stream
+   16 sysmon_config    17/18 pipe_created    19/20/21 wmi_*
+   23 file_delete      24 clipboard          25 process_tamper
+   26 file_delete_detected                  27/28 file_block / proc_block
+
+  Filtered-but-kept types (exclude rules trim noise, the rest still flows):
+    3 net_connect       7 image_load        10 process_access
+   11 file_write       12/13/14 registry_event   22 dns_query
+
+  Update after editing:  sysmon64.exe -c sysmon-config.xml
+-->
+<Sysmon schemaversion="4.22">
+
+  <!-- PE hashing for EID 1/6/7/15; the server graph + intel lookups use SHA-256 -->
+  <Hashes>SHA256</Hashes>
+
+  <EventFiltering>
+
+    <!-- 1 process_create: no rules - every process is graph material -->
+
+    <!-- 2 file_time / 4 sysmon_state / 5 process_terminate: defaults -->
+
+    <!-- 3 net_connect: keep everything except loopback chatter -->
+    <NetworkConnect onmatch="exclude">
+      <DestinationIp condition="is ip">127.0.0.1</DestinationIp>
+      <DestinationIp condition="begin with">127.</DestinationIp>
+      <DestinationIp condition="is ip">::1</DestinationIp>
+    </NetworkConnect>
+
+    <!-- 6 driver_load / 8 remote_thread / 9 raw_access: defaults -->
+
+    <!-- 10 process_access: drop benign cross-process access from
+         system components (Defender, SCM, CSRSS, ...) - everything else,
+         e.g. LSASS reads or OpenProcess from unsigned tools, is kept -->
+    <ProcessAccess onmatch="exclude">
+      <SourceImage condition="image">svchost.exe</SourceImage>
+      <SourceImage condition="image">MsMpEng.exe</SourceImage>
+      <SourceImage condition="image">csrss.exe</SourceImage>
+      <SourceImage condition="image">wininit.exe</SourceImage>
+      <SourceImage condition="image">winlogon.exe</SourceImage>
+      <SourceImage condition="image">wlms.exe</SourceImage>
+    </ProcessAccess>
+
+    <!-- 7 image_load: DLL loads are the noisiest stream by far; keep the
+         interesting ones (non-system, non-WinSxS paths) -->
+    <ImageLoad onmatch="exclude">
+      <ImageLoaded condition="begin with">C:\Windows\System32\</ImageLoaded>
+      <ImageLoaded condition="begin with">C:\Windows\SysWOW64\</ImageLoaded>
+      <ImageLoaded condition="begin with">C:\Windows\WinSxS\</ImageLoaded>
+    </ImageLoad>
+
+    <!-- 11 file_write: drop browser-cache churn; keep drops, scripts, docs -->
+    <FileCreate onmatch="exclude">
+      <TargetFilename condition="contains">\AppData\Local\Google\Chrome\User Data\</TargetFilename>
+      <TargetFilename condition="contains">\AppData\Local\Microsoft\Edge\User Data\</TargetFilename>
+      <TargetFilename condition="contains">\AppData\Local\Mozilla\Firefox\Profiles\</TargetFilename>
+    </FileCreate>
+
+    <!-- 12/13/14 registry_event: drop the classic UI-chatter value -->
+    <RegistryEvent onmatch="exclude">
+      <TargetObject condition="contains">MuiCache</TargetObject>
+    </RegistryEvent>
+
+    <!-- 22 dns_query: keep everything except first-party update noise -
+         DNS is a strong C2 beacon signal for the detection engine -->
+    <DnsQuery onmatch="exclude">
+      <QueryName condition="end with">.microsoft.com</QueryName>
+      <QueryName condition="end with">.windowsupdate.com</QueryName>
+      <QueryName condition="end with">.windows.com</QueryName>
+      <QueryName condition="end with">.office.com</QueryName>
+      <QueryName condition="end with">.msn.com</QueryName>
+    </DnsQuery>
+
+  </EventFiltering>
+</Sysmon>

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"aegis/internal/detect"
 	"aegis/internal/store"
@@ -22,6 +23,49 @@ func (s *Server) handleListDetections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
+}
+
+func (s *Server) handleDetectionNote(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Text string }
+	if err := decode(r, &in); err != nil || in.Text == "" {
+		writeErr(w, http.StatusBadRequest, "text is required")
+		return
+	}
+	u, _ := UserFromCtx(r.Context())
+	who := u.Name
+	if who == "" {
+		who = u.Email
+	}
+	d, err := s.store.AddDetectionNote(r.Context(), r.PathValue("id"), who, in.Text)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "detection not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "note failed")
+		return
+	}
+	s.audit(r, "DETECTION_NOTE", d.ID, "success")
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) handleEscalateDetection(w http.ResponseWriter, r *http.Request) {
+	u, _ := UserFromCtx(r.Context())
+	who := u.Name
+	if who == "" {
+		who = u.Email
+	}
+	inc, err := s.store.EscalateDetection(r.Context(), r.PathValue("id"), who)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "detection not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "escalation failed")
+		return
+	}
+	s.audit(r, "DETECTION_ESCALATE", inc.ID, "success")
+	writeJSON(w, http.StatusOK, inc)
 }
 
 func (s *Server) handleDetectionStatus(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +89,7 @@ func (s *Server) handleDetectionStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "update failed")
 		return
 	}
+	s.audit(r, "DETECTION_STATUS", d.ID+" → "+in.Status, "success")
 	writeJSON(w, http.StatusOK, d)
 }
 
@@ -70,6 +115,7 @@ func (s *Server) handleCreateRule(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "rule creation failed")
 		return
 	}
+	s.audit(r, "RULE_CREATE", rule.Name, "success")
 	writeJSON(w, http.StatusCreated, rule)
 }
 
@@ -88,6 +134,11 @@ func (s *Server) handleRuleEnabled(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "update failed")
 		return
 	}
+	state := "disabled"
+	if rule.Enabled {
+		state = "enabled"
+	}
+	s.audit(r, "RULE_"+strings.ToUpper(state), rule.Name, "success")
 	writeJSON(w, http.StatusOK, rule)
 }
 
@@ -113,6 +164,7 @@ func (s *Server) handleImportSigma(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "rule import failed")
 		return
 	}
+	s.audit(r, "RULE_IMPORT", rule.Name, "success")
 	writeJSON(w, http.StatusCreated, rule)
 }
 
@@ -138,5 +190,6 @@ func (s *Server) handleCreateIoc(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "ioc creation failed")
 		return
 	}
+	s.audit(r, "IOC_CREATE", ioc.Value, "success")
 	writeJSON(w, http.StatusCreated, ioc)
 }

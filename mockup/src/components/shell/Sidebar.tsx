@@ -6,6 +6,7 @@ import {
 import { useUi } from '../../stores/ui'
 import { useData } from '../../stores/data'
 import { cn } from '../../lib/cn'
+import { Avatar } from '../ui'
 import type { Role } from '../../mock/types'
 
 interface NavItem {
@@ -24,7 +25,8 @@ interface NavGroup {
 export function Sidebar() {
   const collapsed = useUi((s) => s.sidebarCollapsed)
   const toggle = useUi((s) => s.toggleSidebar)
-  const role = useUi((s) => s.session?.role)
+  const session = useUi((s) => s.session)
+  const role = session?.role
 
   const detections = useData((s) => s.detections)
   const incidents = useData((s) => s.incidents)
@@ -118,7 +120,7 @@ export function Sidebar() {
                 <item.icon size={16} strokeWidth={2} className="flex-none" />
                 {!collapsed && <span className="truncate">{item.label}</span>}
                 {!collapsed && !!item.badge && (
-                  <span className="ml-auto rounded-full bg-err px-1.5 py-px text-[10px] font-bold leading-[14px] text-white">{item.badge}</span>
+                  <span className="ml-auto rounded-full bg-err px-1.5 py-px text-[10px] font-bold leading-[14px] text-accent-contrast">{item.badge}</span>
                 )}
               </NavLink>
             ))}
@@ -127,12 +129,6 @@ export function Sidebar() {
       </nav>
 
       <div className="border-t border-border/70 p-2">
-        {!collapsed && (
-          <div className="mb-2 rounded-lg border border-dashed border-border px-2.5 py-2">
-            <div className="text-[9.5px] font-bold uppercase tracking-widest text-warn">SIM · synthetic data</div>
-            <div className="mt-0.5 text-[10px] leading-snug text-fg-subtle">Interactive design mockup. Every value is generated for UI evaluation.</div>
-          </div>
-        )}
         <button
           onClick={toggle}
           className={cn('flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[12px] font-medium text-fg-subtle hover:bg-panel-2 hover:text-fg', collapsed && 'justify-center px-0')}
@@ -141,6 +137,23 @@ export function Sidebar() {
           {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           {!collapsed && 'Collapse'}
         </button>
+        {session && (
+          <div
+            className={cn(
+              'mt-1.5 flex items-center gap-2 rounded-xl border border-border/60 bg-panel-2/40 px-2 py-1.5',
+              collapsed && 'justify-center border-transparent bg-transparent px-0',
+            )}
+            title={session.email}
+          >
+            <Avatar name={session.name} />
+            {!collapsed && (
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[11.5px] font-semibold leading-tight">{session.name}</div>
+                <div className="truncate text-[9.5px] text-fg-subtle">{session.email}</div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </aside>
   )

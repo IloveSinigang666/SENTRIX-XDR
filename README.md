@@ -25,7 +25,8 @@ EDR/
 │   └── internal/        #   api, store (pgx), migrate, detect (engine + sigma), respond, intel, config
 ├── agent/               # Phase 2: Windows agent (enrollment, heartbeats, real Event Log via wevtapi)
 ├── tools/eventgen/      # synthetic host + telemetry generator (lab data, is_synthetic=true)
-├── deploy/              # docker-compose.yml (Postgres 15) — data dir gitignored
+├── deploy/              # docker-compose.yml (Postgres 15) - data dir gitignored
+│   └── sysmon/          # Sysmon config + installer (optional richer telemetry)
 ├── screenshots/         # flagship page captures
 └── SECURITY.md          # Phase 5 security review
 ```
@@ -47,6 +48,26 @@ cd tools\eventgen; go run . -hosts 5 -interval 3s; cd ..
 # 4. Dashboard
 cd mockup; npm run dev        # login → tick "Connect to live API" → t.reyes@corp.local / aegis-demo
 ```
+
+### Optional: Sysmon telemetry (recommended)
+
+The agent reads `Microsoft-Windows-Sysmon/Operational` automatically whenever
+the channel exists (it re-probes channels at startup). Install Sysmon with the
+bundled tuned config from an elevated shell:
+
+```powershell
+cd deploy\sysmon
+.\install-sysmon.ps1          # downloads Sysmon, installs with sysmon-config.xml,
+                              # restarts AegisAgent so it starts collecting
+.\install-sysmon.ps1 -Uninstall
+```
+
+Sysmon Event ID 1 adds SHA-256 hashes, parent GUIDs, command lines and
+integrity levels to the process graph; DNS (EID 22) and network (EID 3) events
+feed the detection engine. Without Sysmon the agent falls back to Security
+4688 events plus its own live process-table snapshots. To tune the noise
+filters, edit `deploy\sysmon\sysmon-config.xml` and apply with
+`sysmon64.exe -c <config>`.
 
 ### Demo accounts (seeded by the API on first boot)
 

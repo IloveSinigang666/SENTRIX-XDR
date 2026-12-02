@@ -4,17 +4,25 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Check, Clock, ShieldCheck, ShieldOff, ThumbsDown, ThumbsUp, Wrench } from 'lucide-react'
+import { Check, ChevronRight, Clock, ShieldCheck, ShieldOff, ThumbsDown, ThumbsUp, Wrench } from 'lucide-react'
 import { liveApi } from '../../lib/liveApi'
 import { useUi } from '../../stores/ui'
 import { can } from '../../lib/rbac'
 import { ago } from '../../lib/time'
 import { cn } from '../../lib/cn'
 import {
-  Button, EmptyState, Field, GenericPill, inputCls, Modal, Mono, PageHead, Progress, Select, StatCard,
+  Button, Drawer, EmptyState, Field, GenericPill, inputCls, KV, Modal, Mono, PageHead, Progress,
+  SectionTitle, Select, StatCard,
 } from '../../components/ui'
 
 const KINDS = ['isolate', 'quarantine', 'killproc', 'disableacct'] as const
+
+const KIND_META: Record<string, { label: string; desc: string }> = {
+  isolate: { label: 'Network isolation', desc: 'Blocks endpoint traffic — real: flips the isolated flag in the inventory.' },
+  quarantine: { label: 'File quarantine', desc: 'Contains a suspicious artefact — simulated step list.' },
+  killproc: { label: 'Terminate process', desc: 'Kills a process by PID — simulated step list.' },
+  disableacct: { label: 'Disable account', desc: 'Disables a directory account — simulated step list.' },
+}
 
 export function LiveResponseCenter() {
   const navigate = useNavigate()
@@ -27,6 +35,7 @@ export function LiveResponseCenter() {
   const [title, setTitle] = useState('')
   const [detail, setDetail] = useState('')
   const [epId, setEpId] = useState('')
+  const [openId, setOpenId] = useState<string | null>(null)
 
   const { data: all, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['live-responses'],
@@ -42,6 +51,7 @@ export function LiveResponseCenter() {
   })
 
   const items = all?.items ?? []
+  const selected = items.find((r) => r.id === openId) ?? null
   const pending = items.filter((r) => r.status === 'pending')
   const executing = items.filter((r) => r.status === 'executing')
   const history = items.filter((r) => r.status === 'completed' || r.status === 'rejected')
@@ -163,15 +173,34 @@ export function LiveResponseCenter() {
 
           <div className="mt-3 rounded-xl border border-border bg-panel">
             <div className="border-b border-border px-3.5 py-2.5 text-[12.5px] font-bold">Response history</div>
-            <div className="p-3">
-              {history.length === 0 && <div className="text-[11px] text-fg-subtle">No completed or rejected proposals yet.</div>}
-              {history.map((p) => (
-                <div key={p.id} className="flex flex-wrap items-center gap-2 border-b border-border/60 py-1.5 text-[11px] last:border-0">
-                  <GenericPill className={p.status === 'completed' ? 'pill-resolved' : 'pill-fp'}>{p.status}</GenericPill>
-                  <span className="min-w-0 flex-1 truncate font-semibold">{p.title}</span>
-                  <Mono className="text-[9.5px] text-fg-subtle">{p.decidedBy ?? '—'} · {p.decidedAt ? ago(new Date(p.decidedAt).getTime()) : '—'}</Mono>
-                </div>
-              ))}
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr>
+                    {['Proposal', 'Type', 'Endpoint', 'Decision', 'By', 'When'].map((h) => (
+                      <th key={h} className="border-b border-border px-2.5 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-fg-subtle">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((p) => (
+                    <tr key={p.id} onClick={() => setOpenId(p.id)} className="cursor-pointer border-b border-border/60 last:border-0 hover:bg-panel-2">
+                      <td className="px-2.5 py-1.5">
+                        <div className="text-[11.5px] font-semibold">{p.title}</div>
+                        <Mono className="text-[9.5px] text-fg-subtle">{p.id.slice(0, 8)}…</Mono>
+                      </td>
+                      <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{KIND_META[p.kind]?.label ?? p.kind}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-[10.5px] text-fg-muted">{p.hostname}</td>
+                      <td className="px-2.5 py-1.5"><GenericPill className={p.status === 'completed' ? 'pill-resolved' : 'pill-fp'}>{p.status}</GenericPill></td>
+                      <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{p.decidedBy ?? '—'}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-[10px] text-fg-subtle">{p.decidedAt ? ago(new Date(p.decidedAt).getTime()) : '—'}</td>
+                    </tr>
+                  ))}
+                  {history.length === 0 && (
+                    <tr><td colSpan={6} className="px-3 py-6 text-center text-[11px] text-fg-subtle">No completed or rejected proposals yet.</td></tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -194,11 +223,99 @@ export function LiveResponseCenter() {
               ))}
             </div>
           </div>
+
+          <div className="mt-3 rounded-xl border border-border bg-panel p-3.5">
+            <SectionTitle>How this works</SectionTitle>
+            <ol className="space-y-2">
+              {[
+                'An analyst proposes a response action with a scope note.',
+                'A second responder approves — no self-execution.',
+                'The server walks a fixed step list and writes each action to the audit ledger.',
+                'Isolate completions flip the endpoint\'s real isolated flag; lift reverses it.',
+              ].map((t, i) => (
+                <li key={i} className="flex items-start gap-2 text-[11px] leading-snug text-fg-muted">
+                  <span className="mt-px flex h-4 w-4 flex-none items-center justify-center rounded-full bg-panel-2 font-mono text-[9px] text-fg-subtle">{i + 1}</span>
+                  {t}
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div className="mt-3 rounded-xl border border-border bg-panel p-3.5">
+            <SectionTitle right={<button onClick={() => navigate('/audit')} className="text-[10px] font-semibold text-accent hover:underline">Audit ledger</button>}>
+              Recent decisions
+            </SectionTitle>
+            <div className="space-y-1.5">
+              {[...history].filter((p) => p.decidedAt).sort((a, b) => new Date(b.decidedAt!).getTime() - new Date(a.decidedAt!).getTime()).slice(0, 5).map((p) => (
+                <button key={p.id} onClick={() => setOpenId(p.id)} className="flex w-full items-center gap-2 text-left text-[10.5px]">
+                  <span className={cn('h-1.5 w-1.5 flex-none rounded-full', p.status === 'rejected' ? 'bg-err' : 'bg-ok')} />
+                  <span className="min-w-0 flex-1 truncate text-fg-muted">{p.title}</span>
+                  <span className="flex-none text-fg-subtle">{p.decidedBy}</span>
+                  <ChevronRight size={10} className="flex-none text-fg-subtle" />
+                </button>
+              ))}
+              {history.every((p) => !p.decidedAt) && <div className="text-[10.5px] text-fg-subtle">No decisions recorded yet.</div>}
+            </div>
+          </div>
+
           <div className="mt-3 rounded-lg border border-dashed border-warn/50 bg-warn/5 p-2.5 text-[10px] leading-snug text-fg-muted">
-            Everything here is simulated. No firewall, agent process or identity provider is contacted — the only real state change is the isolated flag in the inventory table.
+            Simulated containment. No firewall, agent process or identity provider is contacted — the only real state change is the isolated flag in the inventory table. Every proposal and decision is recorded in the audit ledger.
           </div>
         </div>
       </div>
+
+      {/* History / decision detail drawer */}
+      <Drawer
+        open={!!selected}
+        onClose={() => setOpenId(null)}
+        width="540px"
+        title={selected ? (
+          <div className="flex items-center gap-2">
+            <GenericPill className={selected.status === 'completed' ? 'pill-resolved' : selected.status === 'rejected' ? 'pill-fp' : 'pill-progress'}>{selected.status}</GenericPill>
+            <Mono className="text-[10.5px] text-fg-subtle">{selected.id.slice(0, 8)}…</Mono>
+          </div>
+        ) : null}
+        footer={selected ? (
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[10px] text-fg-subtle">proposed by {selected.proposedBy}</span>
+            <Button size="sm" variant="ghost" onClick={() => { setOpenId(null); navigate(`/endpoints/${selected.endpointId}`) }}>
+              Open endpoint <ChevronRight size={11} />
+            </Button>
+          </div>
+        ) : null}
+      >
+        {selected && (
+          <div>
+            <div className="text-[13px] font-bold leading-snug">{selected.title}</div>
+            <div className="mt-0.5 text-[11px] text-fg-subtle">
+              {KIND_META[selected.kind]?.label ?? selected.kind} · {selected.hostname} · {ago(new Date(selected.createdAt).getTime())}
+            </div>
+            {selected.detail && <p className="mt-2 rounded-lg border border-border bg-bg p-2.5 text-[11px] leading-snug text-fg-muted">{selected.detail}</p>}
+            <div className="mt-3 text-[10px] font-bold uppercase tracking-wider text-fg-subtle">Execution steps</div>
+            <div className="mt-1.5 space-y-1">
+              {selected.steps.map((s, i) => {
+                const done = selected.status === 'completed' || (selected.status !== 'rejected' && i < selected.stepIdx)
+                return (
+                  <div key={i} className="flex items-center gap-1.5 text-[10.5px]">
+                    {done ? <Check size={11} className="flex-none text-ok" /> : selected.status === 'rejected' ? <span className="h-2 w-2 flex-none rounded-full border border-border" /> : i === selected.stepIdx ? <span className="h-2 w-2 flex-none animate-pulse rounded-full border border-accent" /> : <span className="h-2 w-2 flex-none rounded-full border border-border" />}
+                    <span className={done ? 'text-fg-subtle' : 'text-fg'}>{s}</span>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="mt-3">
+              <KV
+                rows={[
+                  { k: 'Proposed by', v: selected.proposedBy },
+                  { k: 'Decided by', v: selected.decidedBy ?? '—' },
+                  { k: 'Decided at', v: selected.decidedAt ? new Date(selected.decidedAt).toISOString() : '—', mono: true },
+                  { k: 'Created at', v: new Date(selected.createdAt).toISOString(), mono: true },
+                ]}
+              />
+            </div>
+          </div>
+        )}
+      </Drawer>
 
       <Modal
         open={proposeOpen}
@@ -213,7 +330,7 @@ export function LiveResponseCenter() {
       >
         <div className="grid grid-cols-2 gap-2">
           <Field label="Action type">
-            <Select ariaLabel="Action type" value={kind} onChange={(v) => setKind(v as typeof kind)} options={KINDS.map((k) => ({ value: k, label: k }))} className="w-full" />
+            <Select ariaLabel="Action type" value={kind} onChange={(v) => setKind(v as typeof kind)} options={KINDS.map((k) => ({ value: k, label: KIND_META[k]?.label ?? k }))} className="w-full" />
           </Field>
           <Field label="Target endpoint">
             <Select ariaLabel="Target endpoint" value={epId} onChange={setEpId} options={(eps?.items ?? []).map((e) => ({ value: e.id, label: `${e.hostname} (${e.id.slice(0, 8)})` }))} className="w-full" />

@@ -75,16 +75,33 @@ type Collector struct {
 	Channel  Channel
 	Backfill int // initial recent records on first run
 	Max      int // per-cycle cap
+	// ExcludeIDs filters Event IDs out at the query level (wevt XPath), so
+	// noisy-but-low-value events never reach ingest. Default: WFP allow (5156)
+	// duplicates the agent's own net_connect telemetry at ~10k/day.
+	ExcludeIDs []uint32
 }
 
 // Collect returns new events oldest-first and the updated bookmark (the
 // highest EventRecordID seen, so re-reads never resend old records).
 func (c Collector) Collect(bookmark uint64) ([]InEvent, uint64, error) {
-	xpath := ""
+	conds := []string{}
 	if bookmark > 0 {
-		xpath = fmt.Sprintf("*[System[(EventRecordID > %d)]]", bookmark)
+		conds = append(conds, fmt.Sprintf("EventRecordID > %d", bookmark))
+	}
+	for _, id := range c.ExcludeIDs {
+		conds = append(conds, fmt.Sprintf("EventID != %d", id))
+	}
+	xpath := ""
+	if len(conds) > 0 {
+		xpath = "*[System[" + strings.Join(conds, " and ") + "]]"
 	}
 	q, err := wel.Query(c.Channel.Name, xpath, bookmark == 0)
+	if err != nil && len(c.ExcludeIDs) > 0 {
+		// XPath rejected (wevt builds vary) — safety net: fall back to the
+		// bookmark-only query. Noisy-but-labeled beats blind.
+		q, err = wel.Query(c.Channel.Name,
+			fmt.Sprintf("*[System[(EventRecordID > %d)]]", bookmark), bookmark == 0)
+	}
 	if err != nil {
 		return nil, bookmark, err
 	}
@@ -162,7 +179,63 @@ func humanLabel(kind string, ev *wel.Event) string {
 			return genericLabel(ev)
 		}
 	case "security":
-		return ev.Field("TargetUserName") + " (" + ev.Field("LogonType") + ")"
+		switch ev.System.EventID.Value {
+		case 4688:
+			// Process creation: show the new process + command line
+			return truncate(ev.Field("NewProcessName"), 90) + " " + truncate(ev.Field("CommandLine"), 120)
+		case 4689:
+			return "process exit: " + ev.Field("ProcessName")
+		case 4624, 4625, 4634:
+			// logon / logon failed / logoff — account + logon type
+			return ev.Field("TargetUserName") + " (" + ev.Field("LogonType") + ")"
+		case 4648:
+			// explicit-credential logon: who used which account
+			return ev.Field("SubjectUserName") + " as " + ev.Field("TargetUserName")
+		case 4672:
+			return "special privileges: " + ev.Field("TargetUserName")
+		case 4720:
+			return "account created: " + ev.Field("TargetUserName")
+		case 4722:
+			return "account enabled: " + ev.Field("TargetUserName")
+		case 4724:
+			return "password reset: " + ev.Field("TargetUserName")
+		case 4726:
+			return "account deleted: " + ev.Field("TargetUserName")
+		case 4732:
+			return "member added to " + ev.Field("TargetUserName") + ": " + ev.Field("MemberName")
+		case 4733:
+			return "member removed from " + ev.Field("TargetUserName") + ": " + ev.Field("MemberName")
+		case 4798:
+			return "group enum: " + ev.Field("TargetUserName") + " by " + ev.Field("SubjectUserName")
+		case 4799:
+			return "group members: " + ev.Field("TargetUserName")
+		case 1102:
+			return "audit log cleared by " + ev.Field("SubjectUserName")
+		case 4698:
+			return "scheduled task created: " + ev.Field("TaskName")
+		case 4663, 4656:
+			return "object access: " + ev.Field("ObjectName") + " by " + imgBase(ev.Field("ProcessName"))
+		case 5140:
+			return "share connect: " + ev.Field("ShareName") + " from " + ev.Field("IpAddress")
+		case 5145:
+			return "share check: " + ev.Field("ShareName") + " " + ev.Field("RelativeTargetName")
+		case 5154:
+			return "wfp permit " + imgBase(ev.Field("Application")) + " (" + ev.Field("RuleName") + ")"
+		case 5156:
+			// Windows Filtering Platform: connection allowed (very chatty —
+			// excluded by default, see Collector.ExcludeIDs)
+			return "tcp allow " + imgBase(ev.Field("Application")) + " -> " + ev.Field("DestinationIp") + ":" + ev.Field("DestinationPort")
+		case 5157:
+			return "tcp blocked " + imgBase(ev.Field("Application")) + " -> " + ev.Field("DestinationIp") + ":" + ev.Field("DestinationPort")
+		case 5158:
+			return "bind blocked " + imgBase(ev.Field("Application")) + " port " + ev.Field("DestinationPort")
+		case 5379:
+			return "credential read: " + ev.Field("TargetName")
+		default:
+			// never emit an empty " ()" label — generic builder uses the
+			// first non-empty EventData values
+			return genericLabel(ev)
+		}
 	default:
 		return genericLabel(ev)
 	}
@@ -191,6 +264,14 @@ func genericLabel(ev *wel.Event) string {
 
 func itoa(v uint32) string {
 	return strconv.FormatUint(uint64(v), 10)
+}
+
+// imgBase returns the filename part of an image path (either separator).
+func imgBase(p string) string {
+	if i := strings.LastIndexAny(p, `\/`); i >= 0 {
+		return p[i+1:]
+	}
+	return p
 }
 
 func truncate(s string, n int) string {

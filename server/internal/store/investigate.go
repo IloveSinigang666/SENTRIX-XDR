@@ -269,13 +269,36 @@ func (s *Store) ReportByID(ctx context.Context, id string) (Report, error) {
 
 /* ---------------- process graph ---------------- */
 
+type GraphNet struct {
+	Destination string `json:"destination"`
+	Port        string `json:"port"`
+	Protocol    string `json:"protocol,omitempty"`
+	Source      string `json:"source,omitempty"`
+}
+
+type GraphDetection struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Sev    string `json:"sev"`
+	Status string `json:"status"`
+	TS     string `json:"ts"`
+}
+
 type GraphNode struct {
-	PID     string `json:"pid"`
-	Image   string `json:"image"`
-	User    string `json:"user,omitempty"`
-	Cmdline string `json:"cmdline,omitempty"`
-	Count   int    `json:"count"`
-	Risk    string `json:"risk,omitempty"`
+	ID         string           `json:"id"`
+	PID        string           `json:"pid"`
+	PPID       string           `json:"ppid,omitempty"`
+	Image      string           `json:"image"`
+	Path       string           `json:"path,omitempty"`
+	User       string           `json:"user,omitempty"`
+	Cmdline    string           `json:"cmdline,omitempty"`
+	Started    string           `json:"started,omitempty"`
+	Hash       string           `json:"hash,omitempty"`
+	Signed     *bool            `json:"signed,omitempty"`
+	Count      int              `json:"count"`
+	Risk       string           `json:"risk,omitempty"`
+	Net        []GraphNet       `json:"net,omitempty"`
+	Detections []GraphDetection `json:"detections,omitempty"`
 }
 
 type GraphEdge struct {
@@ -289,64 +312,453 @@ type ProcessGraph struct {
 }
 
 // ProcessGraph builds a parent/child process tree from process_create event
-// payloads (Image / ParentImage keys; falls back to PID linkage).
+// payloads. Nodes are keyed by PID when the payload has one (snapshot / Sysmon
+// / 4688), so each process instance is its own node; older image-only payloads
+// fall back to an image key. Network activity and related detections are
+// attached so the Process Explorer inspector has the same detail as the mock.
 func (s *Store) ProcessGraph(ctx context.Context, endpointID string, limit int) (ProcessGraph, error) {
 	if limit <= 0 || limit > 2000 {
 		limit = 500
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT payload FROM events
-		WHERE endpoint_id = $1 AND type = 'process_create' ORDER BY ts DESC LIMIT $2`, endpointID, limit)
+	// Prefer the most recent full process-table snapshot so the graph reflects
+	// the current table instead of accumulating every process the host has ever
+	// run. Endpoints with only Sysmon/4688 events fall back to all events.
+	var snapTS string
+	_ = s.Pool.QueryRow(ctx, `SELECT COALESCE(max(ts)::text, '') FROM events
+		WHERE endpoint_id = $1 AND type = 'process_create'
+		AND payload->>'source' = 'process_snapshot'
+		AND payload->>'snapshot' = 'true'`, endpointID).Scan(&snapTS)
+
+	// The event ts doubles as the node's Started fallback for payloads that
+	// carry no start time (4688). COALESCE keeps NULL ts rows scannable.
+	q := `SELECT payload, COALESCE(to_char(ts AT TIME ZONE 'UTC',
+		'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '')
+		FROM events WHERE endpoint_id = $1 AND type = 'process_create'`
+	args := []any{endpointID, limit}
+	if snapTS != "" {
+		q += ` AND ts >= $3`
+		args = append(args, snapTS)
+	}
+	q += ` ORDER BY ts DESC LIMIT $2`
+	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
 		return ProcessGraph{}, err
 	}
 	defer rows.Close()
 
-	nodes := map[string]*GraphNode{}
-	edges := map[string]bool{}
-	var g ProcessGraph
-
+	payloads := make([]map[string]any, 0, limit)
+	startedAt := make([]string, 0, limit) // event ts per payload, parallel slice
 	for rows.Next() {
 		var payload []byte
-		if err := rows.Scan(&payload); err != nil {
-			return g, err
+		var started string
+		if err := rows.Scan(&payload, &started); err != nil {
+			return ProcessGraph{}, err
 		}
 		var p map[string]any
 		if err := json.Unmarshal(payload, &p); err != nil {
 			continue
 		}
-		img := str(p, "Image", "New_Process_Name", "image")
-		parent := str(p, "ParentImage", "Creator_Process_Name", "parent")
-		if img == "" {
+		payloads = append(payloads, p)
+		startedAt = append(startedAt, started)
+	}
+	if err := rows.Err(); err != nil {
+		return ProcessGraph{}, err
+	}
+
+	// First pass: count executions and keep the newest payload per node (the
+	// query is DESC, so the first occurrence wins).
+	counts := map[string]int{}
+	meta := map[string]map[string]any{}
+	startedMeta := map[string]string{} // Started fallback, parallel to meta
+	order := make([]string, 0, len(payloads))
+	for i, p := range payloads {
+		key := procKey(p)
+		if key == "" {
 			continue
 		}
-		if n, ok := nodes[img]; ok {
-			n.Count++
-		} else {
-			nodes[img] = &GraphNode{PID: img, Image: baseName(img), User: str(p, "User", "Subject_User_Name"), Cmdline: str(p, "CommandLine", "Process_Command_Line"), Count: 1}
-			if parent != "" {
-				if _, risky := suspicious[strings.ToLower(baseName(img))]; risky {
-					nodes[img].Risk = "high"
+		counts[key]++
+		if _, ok := meta[key]; !ok {
+			meta[key] = p
+			startedMeta[key] = startedAt[i]
+			order = append(order, key)
+		}
+	}
+
+	nodes := map[string]*GraphNode{}
+	for _, key := range order {
+		n := buildGraphNode(key, meta[key], startedMeta[key])
+		n.Count = counts[key]
+		nodes[key] = n
+	}
+
+	// Second pass: parent/child edges. A parent that is not in the window is
+	// materialised as a placeholder so the tree still shows ancestry.
+	edges := map[string]bool{}
+	var g ProcessGraph
+	for _, p := range payloads {
+		key := procKey(p)
+		if key == "" {
+			continue
+		}
+		child, ok := nodes[key]
+		if !ok {
+			continue
+		}
+		pkey := parentKey(p)
+		if pkey == "" || pkey == key {
+			continue
+		}
+		if _, ok := nodes[pkey]; !ok {
+			nodes[pkey] = placeholderGraphNode(pkey, p)
+			order = append(order, pkey)
+		}
+		if child.PPID == "" {
+			child.PPID = trimPIDKey(pkey)
+		}
+		ek := pkey + "->" + key
+		if !edges[ek] {
+			edges[ek] = true
+			g.Edges = append(g.Edges, GraphEdge{From: pkey, To: key})
+		}
+	}
+
+	// Name the imageless placeholder parents from history: short-lived
+	// creators (git hooks, installers, shells) often exit before the next
+	// full snapshot, leaving a PID-only stub in the window. Older events
+	// frequently still know them — best effort, boot-time ancestors that no
+	// event ever captured stay PID-only (Sysmon closes that gap).
+	s.fillPlaceholderNames(ctx, endpointID, nodes)
+
+	s.attachNetwork(ctx, endpointID, nodes)
+	s.attachDetections(ctx, endpointID, nodes)
+
+	for _, key := range order {
+		if n, ok := nodes[key]; ok {
+			g.Nodes = append(g.Nodes, *n)
+		}
+	}
+	return g, nil
+}
+
+func procKey(p map[string]any) string {
+	// Child PID. Field precedence matters: the agent snapshot uses "Pid",
+	// Sysmon EID 1 uses "ProcessId" (decimal), while 4688 identifies the new
+	// process as "NewProcessId" — its "ProcessId" is the CREATING process.
+	if pid := numStr(p, "Pid", "NewProcessId", "ProcessId", "PID", "pid"); pid != "" && pid != "0" {
+		return "pid:" + pid
+	}
+	if img := str(p, "Image", "New_Process_Name", "NewProcessName", "image"); img != "" {
+		return "img:" + strings.ToLower(img)
+	}
+	return ""
+}
+
+func parentKey(p map[string]any) string {
+	// Parent PID: agent snapshot "ParentPid", Sysmon "ParentProcessId", and
+	// 4688 "ProcessId" (the creator's PID — matched last on purpose).
+	if ppid := numStr(p, "ParentPid", "ParentProcessId", "PPID", "ppid", "ProcessId"); ppid != "" && ppid != "0" {
+		return "pid:" + ppid
+	}
+	// Parent image: Sysmon/agent "ParentImage", Windows 11 4688
+	// "ParentProcessName", legacy ECS "Creator_Process_Name", classic 4688
+	// "ProcessName" — all identify the creating process.
+	if parent := str(p, "ParentImage", "ParentProcessName", "Creator_Process_Name", "ProcessName", "parent"); parent != "" {
+		return "img:" + strings.ToLower(parent)
+	}
+	return ""
+}
+
+func trimPIDKey(key string) string {
+	return strings.TrimPrefix(key, "pid:")
+}
+
+func buildGraphNode(key string, p map[string]any, startedFallback string) *GraphNode {
+	img := str(p, "Image", "New_Process_Name", "NewProcessName", "image")
+	user := str(p, "User", "Subject_User_Name", "SubjectUserName", "user")
+	// 4688 splits the account across SubjectDomainName + SubjectUserName;
+	// compose DOMAIN\user to match the agent snapshot's format.
+	if dom := str(p, "SubjectDomainName"); dom != "" && user != "" && !strings.Contains(user, `\`) {
+		user = dom + `\` + user
+	}
+	started := str(p, "Started", "UtcTime", "started")
+	if started == "" {
+		started = startedFallback // 4688 payloads carry no start time; use the event ts
+	}
+	n := &GraphNode{
+		ID:      key,
+		PID:     numStr(p, "Pid", "NewProcessId", "ProcessId", "PID", "pid"),
+		Image:   baseName(img),
+		Path:    img,
+		User:    user,
+		Cmdline: str(p, "CommandLine", "Process_Command_Line", "cmdline"),
+		Started: started,
+		Hash:    str(p, "Hash", "SHA256", "hash"),
+	}
+	if v, ok := p["Signed"]; ok {
+		if b, ok := v.(bool); ok {
+			n.Signed = &b
+		}
+	}
+	n.Risk = riskFor(n)
+	return n
+}
+
+func placeholderGraphNode(key string, p map[string]any) *GraphNode {
+	// The creating process's image arrives under different names per source:
+	// Sysmon/agent "ParentImage", Windows 11 4688 "ParentProcessName",
+	// classic 4688 "ProcessName", legacy ECS "Creator_Process_Name".
+	img := str(p, "ParentImage", "ParentProcessName", "Creator_Process_Name", "ProcessName", "parent")
+	return &GraphNode{
+		ID:    key,
+		PID:   trimPIDKey(key),
+		Image: baseName(img),
+		Path:  img,
+		Count: 0,
+	}
+}
+
+// fillPlaceholderNames resolves imageless pid-keyed nodes (usually exited
+// parents materialised from a child's edge) against process_create history
+// outside the graph window. The SQL filters to events that mention one of the
+// missing PIDs in decimal or hex form, so the scan stays cheap even with large
+// histories; the payload fields are then interpreted with the same helpers the
+// graph builder uses.
+func (s *Store) fillPlaceholderNames(ctx context.Context, endpointID string, nodes map[string]*GraphNode) {
+	missing := map[string]bool{} // decimal PID -> present
+	for key, n := range nodes {
+		if n.Image != "" || n.Path != "" || !strings.HasPrefix(key, "pid:") {
+			continue
+		}
+		if pid := trimPIDKey(key); pid != "" && pid != "0" {
+			missing[pid] = true
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	dec := make([]string, 0, len(missing))
+	hexv := make([]string, 0, 2*len(missing))
+	for pid := range missing {
+		dec = append(dec, pid)
+		if v, err := strconv.ParseUint(pid, 10, 32); err == nil {
+			h := strconv.FormatUint(v, 16)
+			hexv = append(hexv, "0x"+h, "0X"+h)
+		}
+	}
+
+	rows, err := s.Pool.Query(ctx, `SELECT payload FROM events
+		WHERE endpoint_id = $1 AND type = 'process_create'
+		AND (payload->>'Pid' = ANY($2)
+		  OR lower(payload->>'NewProcessId') = ANY($3)
+		  OR lower(payload->>'ProcessId') = ANY($3))
+		ORDER BY ts DESC LIMIT 2000`, endpointID, dec, hexv)
+	if err != nil {
+		return // enrichment is best effort — the graph stays as-is
+	}
+	defer rows.Close()
+
+	payloads := make([]map[string]any, 0, 32)
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return
+		}
+		var p map[string]any
+		if err := json.Unmarshal(raw, &p); err != nil {
+			continue
+		}
+		payloads = append(payloads, p)
+	}
+	if rows.Err() != nil {
+		return
+	}
+	applyPlaceholderNames(nodes, payloads)
+}
+
+// applyPlaceholderNames builds newest-first pid->image and creator-pid->image
+// maps from the given payloads and fills every imageless pid-keyed node.
+func applyPlaceholderNames(nodes map[string]*GraphNode, payloads []map[string]any) {
+	ownName := map[string]string{}     // own pid -> image (newest wins)
+	creatorName := map[string]string{} // creator pid -> image (newest wins)
+	for _, p := range payloads {       // newest first: first hit wins
+		if img := str(p, "Image", "New_Process_Name", "NewProcessName", "image"); img != "" {
+			if pid := numStr(p, "Pid", "NewProcessId", "ProcessId", "PID", "pid"); pid != "" && pid != "0" {
+				if _, ok := ownName[pid]; !ok {
+					ownName[pid] = img
 				}
 			}
 		}
-		if parent != "" {
-			if _, ok := nodes[parent]; !ok {
-				nodes[parent] = &GraphNode{PID: parent, Image: baseName(parent), Count: 0}
-			}
-			key := parent + "->" + img
-			if !edges[key] {
-				edges[key] = true
-				g.Edges = append(g.Edges, GraphEdge{From: parent, To: img})
+		if img := str(p, "ParentImage", "ParentProcessName", "Creator_Process_Name", "ProcessName", "parent"); img != "" {
+			if ppid := numStr(p, "ParentPid", "ParentProcessId", "PPID", "ppid", "ProcessId"); ppid != "" && ppid != "0" {
+				if _, ok := creatorName[ppid]; !ok {
+					creatorName[ppid] = img
+				}
 			}
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return g, err
+	for key, n := range nodes {
+		if n.Image != "" || n.Path != "" || !strings.HasPrefix(key, "pid:") {
+			continue
+		}
+		pid := n.PID
+		if pid == "" {
+			pid = trimPIDKey(key)
+		}
+		img := ownName[pid]
+		if img == "" {
+			img = creatorName[pid]
+		}
+		if img == "" {
+			continue // genuinely unobserved (e.g. boot-time ancestry)
+		}
+		n.Image = baseName(img)
+		n.Path = img
+		n.Risk = riskFor(n)
+	}
+}
+
+func riskFor(n *GraphNode) string {
+	if n.Signed != nil && !*n.Signed {
+		return "high" // unsigned / untrusted image
+	}
+	if suspicious[strings.ToLower(n.Image)] {
+		return "high" // script / shell interpreter on the watchlist
+	}
+	return ""
+}
+
+// attachNetwork folds recent net_connect events onto the owning PID's node.
+// Connections are de-duplicated per node and capped so the inspector stays
+// readable.
+func (s *Store) attachNetwork(ctx context.Context, endpointID string, nodes map[string]*GraphNode) {
+	rows, err := s.Pool.Query(ctx, `SELECT payload FROM events
+		WHERE endpoint_id = $1 AND type = 'net_connect' ORDER BY ts DESC LIMIT 2000`, endpointID)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+
+	seen := map[string]map[string]bool{}
+	for rows.Next() {
+		var payload []byte
+		if err := rows.Scan(&payload); err != nil {
+			return
+		}
+		var p map[string]any
+		if err := json.Unmarshal(payload, &p); err != nil {
+			continue
+		}
+		pid := numStr(p, "Pid", "ProcessId", "pid")
+		if pid == "" {
+			continue
+		}
+		n, ok := nodes["pid:"+pid]
+		if !ok || len(n.Net) >= 8 {
+			continue
+		}
+		dest := str(p, "DestinationIp", "DestinationAddress", "dest")
+		port := numStr(p, "DestinationPort", "destPort")
+		if dest == "" || port == "" {
+			continue
+		}
+		if seen[pid] == nil {
+			seen[pid] = map[string]bool{}
+		}
+		key := dest + ":" + port
+		if seen[pid][key] {
+			continue
+		}
+		seen[pid][key] = true
+		n.Net = append(n.Net, GraphNet{
+			Destination: dest,
+			Port:        port,
+			Protocol:    str(p, "Protocol"),
+			Source:      str(p, "SourceIp", "SourceAddress"),
+		})
+	}
+}
+
+// attachDetections links endpoint detections to process nodes whose image name
+// or path appears in the detection evidence. This mirrors the mock's
+// "related detections" panel without a dedicated join table.
+func (s *Store) attachDetections(ctx context.Context, endpointID string, nodes map[string]*GraphNode) {
+	rows, err := s.Pool.Query(ctx, `SELECT id, sev, status, title, evidence, ts::text
+		FROM detections WHERE endpoint_id = $1 AND status <> 'false_positive'
+		ORDER BY ts DESC LIMIT 200`, endpointID)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+
+	type det struct {
+		id, sev, status, title, ts string
+		pids                       map[string]bool
+		images                     []string
+		text                       string
+	}
+	var list []det
+	for rows.Next() {
+		var d det
+		var raw []byte
+		if err := rows.Scan(&d.id, &d.sev, &d.status, &d.title, &raw, &d.ts); err != nil {
+			return
+		}
+		d.text = strings.ToLower(string(raw))
+		var evs []map[string]any
+		if json.Unmarshal(raw, &evs) == nil {
+			d.pids = map[string]bool{}
+			for _, e := range evs {
+				if pid := numStr(e, "Pid", "NewProcessId", "ProcessId", "pid"); pid != "" {
+					d.pids[pid] = true
+				}
+				for _, k := range []string{"Image", "ParentImage", "New_Process_Name", "NewProcessName", "ParentProcessName", "ProcessName", "Creator_Process_Name"} {
+					if img := str(e, k); img != "" {
+						d.images = append(d.images, strings.ToLower(img))
+					}
+				}
+			}
+		}
+		list = append(list, d)
+	}
+	if len(list) == 0 {
+		return
 	}
 	for _, n := range nodes {
-		g.Nodes = append(g.Nodes, *n)
+		if n.Image == "" && n.Path == "" {
+			continue
+		}
+		base := strings.ToLower(n.Image)
+		path := strings.ToLower(n.Path)
+		for _, d := range list {
+			if len(n.Detections) >= 5 {
+				break
+			}
+			matched := false
+			// A PID in the evidence identifies the exact process instance.
+			if len(d.pids) > 0 && n.PID != "" {
+				matched = d.pids[n.PID]
+			} else {
+				for _, img := range d.images {
+					if base != "" && strings.Contains(img, base) {
+						matched = true
+						break
+					}
+					if path != "" && strings.Contains(img, path) {
+						matched = true
+						break
+					}
+				}
+				if !matched && path != "" && strings.Contains(d.text, path) {
+					matched = true
+				}
+			}
+			if matched {
+				n.Detections = append(n.Detections, GraphDetection{
+					ID: d.id, Title: d.title, Sev: d.sev, Status: d.status, TS: d.ts,
+				})
+			}
+		}
 	}
-	return g, nil
 }
 
 var suspicious = map[string]bool{
@@ -364,6 +776,46 @@ func str(m map[string]any, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+// numStr renders a JSON number or numeric string as a plain decimal string.
+// Payload PIDs arrive as float64 after unmarshalling into map[string]any.
+// Windows Event Log PIDs are hex strings ("0x55f8"), so they are normalised
+// to decimal here — otherwise 4688/Sysmon keys would never match the decimal
+// PIDs in the agent's snapshot payloads.
+func numStr(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		v, ok := m[k]
+		if !ok {
+			continue
+		}
+		switch x := v.(type) {
+		case string:
+			if x != "" {
+				return decStr(x)
+			}
+		case float64:
+			return strconv.FormatUint(uint64(x), 10)
+		case json.Number:
+			return x.String()
+		case int:
+			return strconv.Itoa(x)
+		case int64:
+			return strconv.FormatInt(x, 10)
+		}
+	}
+	return ""
+}
+
+// decStr converts "0x…"-style hex values (Windows Event Log PIDs and logon
+// ids) to plain decimal; anything else passes through unchanged.
+func decStr(s string) string {
+	if len(s) > 2 && (s[:2] == "0x" || s[:2] == "0X") {
+		if v, err := strconv.ParseUint(s[2:], 16, 64); err == nil {
+			return strconv.FormatUint(v, 10)
+		}
+	}
+	return s
 }
 
 func baseName(path string) string {

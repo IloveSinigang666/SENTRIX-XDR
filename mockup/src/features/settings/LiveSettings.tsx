@@ -1,0 +1,387 @@
+/* Settings on the live API: real identity + user administration, with the
+   appearance/preference controls kept local to the browser. */
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import {
+  Bell, Check, Moon, Palette, Plus, Save, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X,
+} from 'lucide-react'
+import { liveApi, type LiveUser } from '../../lib/liveApi'
+import { useUi } from '../../stores/ui'
+import { can, roleLabel } from '../../lib/rbac'
+import { ago } from '../../lib/time'
+import { cn } from '../../lib/cn'
+import {
+  Button, EmptyState, Field, GenericPill, inputCls, KV, Modal, Mono, PageHead, Select,
+  StatCard, Tabs, Toggle,
+} from '../../components/ui'
+
+const CAPS: { key: string; label: string; admin: boolean; analyst: boolean; viewer: boolean }[] = [
+  { key: 'view', label: 'View dashboards & telemetry', admin: true, analyst: true, viewer: true },
+  { key: 'triage', label: 'Triage detections & add notes', admin: true, analyst: true, viewer: false },
+  { key: 'escalate', label: 'Escalate to incident', admin: true, analyst: true, viewer: false },
+  { key: 'propose', label: 'Propose response actions', admin: true, analyst: true, viewer: false },
+  { key: 'approve', label: 'Approve / reject responses', admin: true, analyst: true, viewer: false },
+  { key: 'authore', label: 'Author & enable detection rules', admin: true, analyst: true, viewer: false },
+  { key: 'enroll', label: 'Generate enrollment codes', admin: true, analyst: false, viewer: false },
+  { key: 'users', label: 'Manage users & roles', admin: true, analyst: false, viewer: false },
+  { key: 'audit', label: 'Read the audit ledger', admin: true, analyst: false, viewer: false },
+]
+
+type NotifPrefs = { critical: boolean; high: boolean; degraded: boolean; digest: boolean }
+
+function loadPrefs(): NotifPrefs {
+  try {
+    const raw = localStorage.getItem('aegis-live-notifications')
+    if (raw) return JSON.parse(raw) as NotifPrefs
+  } catch { /* ignore */ }
+  return { critical: true, high: true, degraded: true, digest: false }
+}
+
+export function LiveSettings() {
+  const theme = useUi((s) => s.theme)
+  const toggleTheme = useUi((s) => s.toggleTheme)
+  const session = useUi((s) => s.session)
+  const pushToast = useUi((s) => s.pushToast)
+  const isAdmin = can(session?.role, 'admin')
+
+  const [tab, setTab] = useState('profile')
+  const [prefs, setPrefs] = useState<NotifPrefs>(loadPrefs)
+  const [defaults, setDefaults] = useState({ minSev: 'medium', retention: '30d', correlate: true })
+  const [addOpen, setAddOpen] = useState(false)
+  const [uName, setUName] = useState('')
+  const [uEmail, setUEmail] = useState('')
+  const [uRole, setURole] = useState<LiveUser['role']>('analyst')
+  const [busy, setBusy] = useState(false)
+
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ['live-users'],
+    queryFn: liveApi.users,
+    enabled: isAdmin,
+    retry: 1,
+  })
+
+  const users = data?.items ?? []
+
+  const savePrefs = () => {
+    localStorage.setItem('aegis-live-notifications', JSON.stringify(prefs))
+    pushToast('ok', 'Preferences saved', 'Stored locally for this browser')
+  }
+  const saveDefaults = () => {
+    localStorage.setItem('aegis-live-defaults', JSON.stringify(defaults))
+    pushToast('ok', 'Defaults saved', `Minimum severity: ${defaults.minSev}`)
+  }
+
+  const createUser = async () => {
+    setBusy(true)
+    try {
+      await liveApi.createUser(uName.trim(), uEmail.trim(), uRole)
+      pushToast('ok', 'User created', `${uName.trim()} · ${uRole}`)
+      setAddOpen(false)
+      setUName('')
+      setUEmail('')
+      setURole('analyst')
+      await refetch()
+    } catch (e) {
+      pushToast('err', 'Create failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const patchUser = async (u: LiveUser, patch: { role?: LiveUser['role']; status?: 'active' | 'disabled' }) => {
+    try {
+      await liveApi.updateUser(u.id, patch)
+      pushToast('ok', 'User updated', `${u.email} · ${patch.role ?? patch.status ?? 'saved'}`)
+      await refetch()
+    } catch (e) {
+      pushToast('err', 'Update failed', e instanceof Error ? e.message : 'unknown error')
+    }
+  }
+
+  return (
+    <div>
+      <PageHead
+        title="Settings"
+        sub={`Signed in as ${session?.name ?? '—'} · ${session ? roleLabel(session.role) : 'signed out'} · live API identity`}
+      />
+
+      <div className="mb-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
+        <StatCard label="Workspace" value="BLUE lab" sub="tenant · Postgres-backed" icon={<ShieldCheck size={13} />} />
+        <StatCard label="Users" value={isAdmin ? users.length : '—'} sub={isAdmin ? `${users.filter((u) => u.status === 'active').length} active` : 'admin-only'} icon={<Users size={13} />} />
+        <StatCard label="Your role" value={session?.role ?? '—'} sub={session ? roleLabel(session.role) : ''} icon={<UserRound size={13} />} valueClass="capitalize" />
+        <StatCard label="Theme" value={theme} sub="persisted to localStorage" icon={<Palette size={13} />} valueClass="capitalize" />
+      </div>
+
+      <Tabs
+        active={tab}
+        onChange={setTab}
+        tabs={[
+          { id: 'profile', label: 'Profile & role' },
+          { id: 'appearance', label: 'Appearance' },
+          { id: 'notifications', label: 'Notifications' },
+          { id: 'defaults', label: 'Detection defaults' },
+          { id: 'users', label: 'Users & RBAC', count: isAdmin ? users.length : undefined },
+        ]}
+      />
+
+      {tab === 'profile' && (
+        <div className="mt-3 grid grid-cols-12 gap-3">
+          <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-6">
+            <div className="text-[12.5px] font-bold">Live session</div>
+            <div className="mt-3">
+              <KV
+                rows={[
+                  { k: 'Name', v: session?.name ?? '—' },
+                  { k: 'Email', v: session?.email ?? '—', mono: true },
+                  { k: 'Role', v: session ? roleLabel(session.role) : '—' },
+                  { k: 'User ID', v: session?.id ?? '—', mono: true },
+                  { k: 'Session', v: 'JWT issued by the Go API · role enforced server-side' },
+                ]}
+              />
+            </div>
+            <div className="mt-4 rounded-lg border border-dashed border-ok/40 bg-ok/5 p-2.5 text-[10.5px] leading-snug text-fg-muted">
+              This session is authenticated against the live users table. Role changes take effect on the next request because the API re-reads the user on every call.
+            </div>
+          </div>
+          <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-6">
+            <div className="text-[12.5px] font-bold">Role capabilities</div>
+            <p className="mt-0.5 text-[11px] text-fg-subtle">The same matrix the API enforces for writes.</p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full border-collapse text-[10.5px]">
+                <thead>
+                  <tr>
+                    <th className="border-b border-border py-1.5 text-left font-bold uppercase tracking-wider text-fg-subtle">Capability</th>
+                    {(['admin', 'analyst', 'viewer'] as const).map((r) => (
+                      <th key={r} className="border-b border-border py-1.5 text-center font-bold uppercase tracking-wider text-fg-subtle">{r}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {CAPS.map((c) => (
+                    <tr key={c.key} className="border-b border-border/60 last:border-0">
+                      <td className="py-1 pr-1 text-fg-muted">{c.label}</td>
+                      {[c.admin, c.analyst, c.viewer].map((allowed, i) => (
+                        <td key={i} className="py-1 text-center">
+                          {allowed ? <Check size={11} className="mx-auto text-ok" /> : <X size={11} className="mx-auto text-fg-subtle" />}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'appearance' && (
+        <div className="mt-3 grid grid-cols-12 gap-3">
+          <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-6">
+            <div className="text-[12.5px] font-bold">Theme</div>
+            <div className="mt-0.5 text-[11px] text-fg-subtle">Persisted in localStorage and applied on load.</div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {([
+                { id: 'dark' as const, label: 'Dark', icon: <Moon size={14} />, desc: '#0F1117 base · indigo accent' },
+                { id: 'light' as const, label: 'Light', icon: <Sun size={14} />, desc: '#F8FAFC base · indigo accent' },
+              ]).map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => { if (theme !== t.id) toggleTheme() }}
+                  className={cn('rounded-lg border p-3 text-left', theme === t.id ? 'border-accent bg-accent-soft' : 'border-border hover:border-fg-subtle')}
+                >
+                  <div className="flex items-center gap-2 text-[12px] font-semibold">{t.icon}{t.label}{theme === t.id && <Check size={12} className="ml-auto text-accent" />}</div>
+                  <div className="mt-1 text-[10px] text-fg-subtle">{t.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-6">
+            <div className="text-[12.5px] font-bold">Density</div>
+            <div className="mt-3 flex items-center justify-between border-b border-border/60 py-2">
+              <div><div className="text-[11.5px] font-medium">Compact tables</div><div className="text-[10px] text-fg-subtle">13px rows, 11px meta</div></div>
+              <Toggle checked onChange={() => undefined} disabled />
+            </div>
+            <div className="flex items-center justify-between border-b border-border/60 py-2">
+              <div><div className="text-[11.5px] font-medium">Reduce motion</div><div className="text-[10px] text-fg-subtle">Respects the OS preference</div></div>
+              <Toggle checked={false} onChange={() => undefined} disabled />
+            </div>
+            <div className="mt-3 rounded-lg border border-dashed border-border p-2.5 text-[10px] leading-snug text-fg-subtle">
+              Theme is the only appearance control; the rest of the visual system is fixed for density and consistency.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'notifications' && (
+        <div className="mt-3 grid grid-cols-12 gap-3">
+          <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-7">
+            <div className="text-[12.5px] font-bold">Notification preferences</div>
+            <div className="mt-2">
+              {([
+                { k: 'critical' as const, label: 'Critical detections', desc: 'Immediate toast + feed item for critical alerts.' },
+                { k: 'high' as const, label: 'High-severity detections', desc: 'Toast + feed item for high severity.' },
+                { k: 'degraded' as const, label: 'Provider / agent degradation', desc: 'Feed item when feeds or agents degrade.' },
+                { k: 'digest' as const, label: 'Daily digest', desc: 'Summary of triage activity.' },
+              ]).map((n) => (
+                <div key={n.k} className="flex items-center justify-between border-b border-border/60 py-2.5 last:border-0">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-medium"><Bell size={11} className="text-fg-subtle" />{n.label}</div>
+                    <div className="mt-0.5 text-[10px] text-fg-subtle">{n.desc}</div>
+                  </div>
+                  <Toggle checked={prefs[n.k]} onChange={(v) => setPrefs((p) => ({ ...p, [n.k]: v }))} />
+                </div>
+              ))}
+            </div>
+            <Button className="mt-3" variant="primary" size="sm" onClick={savePrefs}><Save size={12} /> Save preferences</Button>
+          </div>
+          <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-5">
+            <div className="text-[12.5px] font-bold">How notifications cascade</div>
+            <ol className="mt-2 space-y-2">
+              {['A server action mutates domain data.', 'A toast appears bottom-right for immediate feedback.', 'A feed item is written to the topbar bell.', 'The audit ledger records the change.'].map((t, i) => (
+                <li key={i} className="flex items-start gap-2 text-[11px] leading-snug text-fg-muted">
+                  <span className="mt-px flex h-4 w-4 flex-none items-center justify-center rounded-full bg-panel-2 font-mono text-[9px] text-fg-subtle">{i + 1}</span>{t}
+                </li>
+              ))}
+            </ol>
+            <div className="mt-3 rounded-lg border border-dashed border-warn/50 bg-warn/5 p-2.5 text-[10px] leading-snug text-fg-muted">
+              Preferences are stored locally in this browser; the live API does not yet persist per-user notification settings.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'defaults' && (
+        <div className="mt-3 grid grid-cols-12 gap-3">
+          <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-7">
+            <div className="text-[12.5px] font-bold">Detection & triage defaults</div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Field label="Minimum severity to surface">
+                <Select ariaLabel="Minimum severity" value={defaults.minSev} onChange={(v) => setDefaults((d) => ({ ...d, minSev: v }))} options={[{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'critical', label: 'Critical only' }]} className="w-full" />
+              </Field>
+              <Field label="Event retention window">
+                <Select ariaLabel="Retention" value={defaults.retention} onChange={(v) => setDefaults((d) => ({ ...d, retention: v }))} options={[{ value: '7d', label: '7 days' }, { value: '30d', label: '30 days' }, { value: '90d', label: '90 days' }]} className="w-full" />
+              </Field>
+            </div>
+            <div className="flex items-center justify-between border-b border-border/60 py-2.5">
+              <div><div className="text-[11.5px] font-medium">Correlate detections into incidents</div><div className="text-[10px] text-fg-subtle">The server correlation engine runs on every evaluation.</div></div>
+              <Toggle checked={defaults.correlate} onChange={(v) => setDefaults((d) => ({ ...d, correlate: v }))} />
+            </div>
+            <Button className="mt-3" variant="primary" size="sm" onClick={saveDefaults}><Save size={12} /> Save defaults</Button>
+          </div>
+          <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-5">
+            <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><SlidersHorizontal size={13} /> Live engine behavior</div>
+            <div className="mt-2 space-y-1.5 text-[11px] text-fg-muted">
+              <div className="flex justify-between border-b border-border/60 py-1"><span>Detection evaluation</span><Mono>every 20s</Mono></div>
+              <div className="flex justify-between border-b border-border/60 py-1"><span>Incident correlation</span><Mono>≥2 open detections</Mono></div>
+              <div className="flex justify-between border-b border-border/60 py-1"><span>Agent heartbeat</span><Mono>every 15s</Mono></div>
+              <div className="flex justify-between py-1"><span>Stale threshold</span><Mono>90s</Mono></div>
+            </div>
+            <div className="mt-3 rounded-lg border border-dashed border-border p-2.5 text-[10px] leading-snug text-fg-subtle">
+              Engine cadence is fixed in the server process. These controls are browser defaults and do not alter server-side evaluation.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'users' && (
+        <div className="mt-3 grid grid-cols-12 gap-3">
+          <div className="col-span-12 rounded-xl border border-border bg-panel lg:col-span-8">
+            <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+              <div className="text-[12.5px] font-bold">Users</div>
+              {!isAdmin && <span className="text-[10px] text-warn">admin-only management</span>}
+              <Button size="sm" variant="primary" disabled={!isAdmin} onClick={() => setAddOpen(true)}><Plus size={11} /> Add user</Button>
+            </div>
+            {isLoading && <div className="p-6 text-center text-[11.5px] text-fg-subtle">Loading users…</div>}
+            {isError && <div className="p-4 text-[11.5px] text-fg-muted">Live API unreachable: {error instanceof Error ? error.message : 'unknown error'}.</div>}
+            {!isAdmin && <div className="p-4 text-[11.5px] text-fg-subtle">Sign in as an administrator to list and manage users.</div>}
+            {isAdmin && !isLoading && !isError && (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr>
+                      {['Name', 'Email', 'Role', 'Last active', 'Status', ''].map((h) => (
+                        <th key={h} className="border-b border-border px-2.5 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-fg-subtle">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {users.map((u) => (
+                      <tr key={u.id} className="border-b border-border/60 last:border-0">
+                        <td className="px-2.5 py-2">
+                          <div className="text-[11.5px] font-semibold">{u.name}</div>
+                          <Mono className="text-[9.5px] text-fg-subtle">{u.id.slice(0, 8)}…</Mono>
+                        </td>
+                        <td className="px-2.5 py-2"><Mono className="text-[10px] text-fg-muted">{u.email}</Mono></td>
+                        <td className="px-2.5 py-2">
+                          <Select
+                            ariaLabel={`Role for ${u.email}`}
+                            value={u.role}
+                            onChange={(v) => void patchUser(u, { role: v as LiveUser['role'] })}
+                            options={[{ value: 'admin', label: 'Admin' }, { value: 'analyst', label: 'Analyst' }, { value: 'viewer', label: 'Viewer' }]}
+                            className="h-7 w-[105px] text-[10.5px]"
+                          />
+                        </td>
+                        <td className="px-2.5 py-2"><Mono className="text-[10px] text-fg-subtle">{u.lastActiveAt ? ago(new Date(u.lastActiveAt).getTime()) : 'never'}</Mono></td>
+                        <td className="px-2.5 py-2">
+                          <GenericPill className={u.status === 'active' ? 'pill-resolved' : 'pill-fp'}>{u.status}</GenericPill>
+                        </td>
+                        <td className="px-2.5 py-2 text-right">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={u.id === session?.id}
+                            className="!px-1.5 !py-0.5 !text-[10px]"
+                            onClick={() => void patchUser(u, { status: u.status === 'active' ? 'disabled' : 'active' })}
+                          >
+                            {u.status === 'active' ? 'Disable' : 'Enable'}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-4">
+            <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><ShieldCheck size={13} /> Server-side RBAC</div>
+            <div className="mt-2 space-y-1.5 text-[11px] text-fg-muted">
+              <div className="flex justify-between border-b border-border/60 py-1"><span>Viewer</span><Mono>read-only</Mono></div>
+              <div className="flex justify-between border-b border-border/60 py-1"><span>Analyst</span><Mono>triage + respond</Mono></div>
+              <div className="flex justify-between py-1"><span>Admin</span><Mono>users + enrollment</Mono></div>
+            </div>
+            <div className="mt-3 rounded-lg border border-dashed border-border p-2.5 text-[10px] leading-snug text-fg-subtle">
+              Disabling a user blocks future logins immediately. Role changes apply on the next API request because the middleware reloads the user from Postgres.
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Modal
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        title="Add user"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setAddOpen(false)}>Cancel</Button>
+            <Button variant="primary" disabled={busy || !uName.trim() || !uEmail.includes('@')} onClick={() => void createUser()}>
+              {busy ? 'Creating…' : 'Create user'}
+            </Button>
+          </div>
+        }
+      >
+        <Field label="Full name"><input className={inputCls} placeholder="e.g. K. Alvarez" value={uName} onChange={(e) => setUName(e.target.value)} /></Field>
+        <Field label="Email"><input className={inputCls} placeholder="name@corp.local" value={uEmail} onChange={(e) => setUEmail(e.target.value)} /></Field>
+        <Field label="Role" hint="New accounts use the lab password aegis-demo until changed by an operator.">
+          <Select ariaLabel="Role" value={uRole} onChange={(v) => setURole(v as LiveUser['role'])} options={[{ value: 'analyst', label: 'Analyst' }, { value: 'viewer', label: 'Viewer' }, { value: 'admin', label: 'Administrator' }]} className="w-full" />
+        </Field>
+        {!isAdmin && <EmptyState title="Read-only" sub="Administrator role required." icon={<Users size={16} />} />}
+      </Modal>
+
+      <div className="mt-3 text-center text-[10px] text-fg-subtle">
+        User administration is persisted in Postgres. Appearance and notification preferences stay in this browser.
+      </div>
+    </div>
+  )
+}

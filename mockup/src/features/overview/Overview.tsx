@@ -119,7 +119,7 @@ export function Overview() {
                 <button
                   key={r}
                   onClick={() => setRange(r)}
-                  className={cn('rounded-md px-2.5 py-1 text-[11.5px] font-semibold', range === r ? 'bg-accent text-white' : 'text-fg-muted hover:text-fg')}
+                  className={cn('rounded-md px-2.5 py-1 text-[11.5px] font-semibold', range === r ? 'bg-accent text-accent-contrast' : 'text-fg-muted hover:text-fg')}
                 >
                   {r}
                 </button>

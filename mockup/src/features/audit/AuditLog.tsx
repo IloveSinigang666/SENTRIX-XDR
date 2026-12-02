@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { CheckCircle2, Download, Link2, Lock, Search, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react'
 import { useData } from '../../stores/data'
 import { useUi } from '../../stores/ui'
+import { LiveAudit } from './LiveAudit'
 import { chainHash } from '../../mock/seed'
 import type { AuditEntry } from '../../mock/types'
 import { ago, fmtTime } from '../../lib/time'
@@ -59,6 +60,9 @@ export function AuditLog() {
       return `${e.id} ${e.actor} ${e.action} ${e.target} ${e.hash}`.toLowerCase().includes(needle)
     })
   }, [audit, q, result])
+
+  /* Live API session: read the server's hash-chained ledger (admin only). */
+  if (session?.source === 'live') return <LiveAudit />
 
   if (!isAdmin) {
     return (

@@ -4,6 +4,7 @@
    bg-panel / text-fg-muted / border-border auto-switch with theme */
 @theme inline {
   --color-bg: var(--bg);
+  --color-backdrop: var(--backdrop);
   --color-panel: var(--panel);
   --color-panel-2: var(--panel-2);
   --color-sidebar: var(--sidebar);
@@ -13,6 +14,7 @@
   --color-fg-subtle: var(--fg-subtle);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-contrast: var(--accent-contrast);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-err: var(--err);
@@ -23,6 +25,7 @@
 
 :root {
   --bg: #f8fafc;
+  --backdrop: #e8edf4;
   --panel: #ffffff;
   --panel-2: #f1f5f9;
   --sidebar: #ffffff;
@@ -32,6 +35,7 @@
   --fg-subtle: #8494a5;
   --accent: #4f46e5;
   --accent-soft: rgba(79, 70, 229, 0.09);
+  --accent-contrast: #ffffff;
   --ok: #16a34a;
   --warn: #d97706;
   --err: #dc2626;
@@ -39,21 +43,28 @@
   color-scheme: light;
 }
 
+/* Dark theme — designed as dark-gray, not an inverted light theme.
+   Elevation is expressed by surface lightness (shadows vanish on dark):
+   backdrop < bg (wells) < sidebar < panel < panel-2, each step lighter.
+   Text: soft off-white for titles, grey for body; accent desaturated so it
+   stops vibrating. All body-text pairs hold >= 4.5:1 (verified). */
 .dark {
-  --bg: #0f1117;
-  --panel: #202633;
-  --panel-2: #272e3d;
-  --sidebar: #171c26;
-  --border: #313a4b;
-  --fg: #e6edf3;
-  --fg-muted: #98a5b5;
-  --fg-subtle: #6b7a8c;
-  --accent: #6366f1;
-  --accent-soft: rgba(99, 102, 241, 0.14);
-  --ok: #22c55e;
-  --warn: #f59e0b;
-  --err: #ef4444;
-  --info: #3b82f6;
+  --bg: #101319;
+  --backdrop: #08090d;
+  --panel: #1d232e;
+  --panel-2: #262d3a;
+  --sidebar: #161a21;
+  --border: #343c4c;
+  --fg: #e9ebee;
+  --fg-muted: #a3abb8;
+  --fg-subtle: #818b9a;
+  --accent: #9a9ee0;
+  --accent-soft: rgba(154, 158, 224, 0.16);
+  --accent-contrast: #0e1016;
+  --ok: #31c48d;
+  --warn: #e5a03c;
+  --err: #e46666;
+  --info: #6f9cde;
   color-scheme: dark;
 }
 
@@ -64,12 +75,50 @@ body,
 }
 
 body {
-  background: var(--bg);
+  background: var(--backdrop);
   color: var(--fg);
   font-family: var(--font-sans);
   font-size: 13.5px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Backdrop behind the floating app shell — a soft accent glow over the
+   neutral backdrop gives the window depth without images. */
+.app-backdrop {
+  background:
+    radial-gradient(1100px 520px at 18% -12%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 62%),
+    radial-gradient(900px 480px at 92% 108%, color-mix(in srgb, var(--info) 10%, transparent), transparent 60%),
+    var(--backdrop);
+}
+
+/* Login page backdrop — warmer, pastel-leaning glow (reference-style). */
+.login-backdrop {
+  background:
+    radial-gradient(900px 520px at 14% -10%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 60%),
+    radial-gradient(820px 500px at 86% 108%, color-mix(in srgb, var(--warn) 13%, transparent), transparent 58%),
+    radial-gradient(640px 420px at 74% -12%, color-mix(in srgb, var(--info) 9%, transparent), transparent 60%),
+    var(--backdrop);
+}
+
+/* Login visual panel — a dark SOC-style scene behind the floating glass
+   widgets; constant across themes so the chips always read. */
+.login-visual {
+  background:
+    radial-gradient(420px 300px at 82% 12%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 66%),
+    radial-gradient(380px 280px at 8% 88%, color-mix(in srgb, var(--info) 18%, transparent), transparent 62%),
+    radial-gradient(300px 220px at 96% 82%, color-mix(in srgb, var(--warn) 12%, transparent), transparent 60%),
+    linear-gradient(160deg, #10141d 0%, #0b0e14 58%, #090c11 100%);
+}
+
+/* Glass chips floating over the login visual. */
+.login-chip {
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
 
 /* thin scrollbars */
@@ -97,10 +146,10 @@ body {
   --sev-low: #2563eb;
 }
 .dark {
-  --sev-critical: #ef4444;
-  --sev-high: #f97316;
-  --sev-medium: #f59e0b;
-  --sev-low: #3b82f6;
+  --sev-critical: #e46666;
+  --sev-high: #ef8350;
+  --sev-medium: #e5a03c;
+  --sev-low: #6f9cde;
 }
 
 .sev-critical {

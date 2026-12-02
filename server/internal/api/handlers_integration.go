@@ -14,6 +14,22 @@ import (
 
 /* ---------------- TI enrichment ---------------- */
 
+// handleIocProviders reports which enrichment providers are configured. The
+// enabled flag reflects the real environment (API keys), nothing is simulated.
+func (s *Server) handleIocProviders(w http.ResponseWriter, r *http.Request) {
+	type prov struct {
+		Name    string `json:"name"`
+		EnvKey  string `json:"envKey"`
+		Kind    string `json:"kind"`
+		Enabled bool   `json:"enabled"`
+	}
+	out := []prov{}
+	for _, p := range intel.Providers() {
+		out = append(out, prov{Name: p.Name, EnvKey: p.EnvKey, Kind: p.Kind, Enabled: p.Enabled})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
 func (s *Server) handleEnrich(w http.ResponseWriter, r *http.Request) {
 	value := strings.TrimSpace(r.URL.Query().Get("value"))
 	if value == "" {
@@ -53,6 +69,7 @@ func (s *Server) handleProposeResponse(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.audit(r, "RESPONSE_PROPOSE", in.Kind+" · "+in.EndpointID, "success")
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "status": "pending"})
 }
 
@@ -76,6 +93,7 @@ func (s *Server) handleDecideResponse(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
+	s.audit(r, "RESPONSE_"+strings.ToUpper(in.Decision), r.PathValue("id"), "success")
 	writeJSON(w, http.StatusOK, map[string]string{"decision": in.Decision})
 }
 
@@ -84,6 +102,7 @@ func (s *Server) handleLiftIsolation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "lift failed")
 		return
 	}
+	s.audit(r, "ISOLATION_LIFT", r.PathValue("id"), "success")
 	writeJSON(w, http.StatusOK, map[string]string{"isolated": "false"})
 }
 
@@ -112,6 +131,7 @@ func (s *Server) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "webhook creation failed")
 		return
 	}
+	s.audit(r, "WEBHOOK_CREATE", wh.URL, "success")
 	writeJSON(w, http.StatusCreated, wh)
 }
 
@@ -124,6 +144,7 @@ func (s *Server) handleDeleteWebhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "delete failed")
 		return
 	}
+	s.audit(r, "WEBHOOK_DELETE", r.PathValue("id"), "success")
 	writeJSON(w, http.StatusOK, map[string]string{"deleted": "true"})
 }
 
@@ -183,5 +204,6 @@ func (s *Server) handleBench(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "bench failed")
 		return
 	}
+	s.audit(r, "BENCH_RUN", fmt.Sprintf("%d events", res.Events), "warning")
 	writeJSON(w, http.StatusOK, res)
 }

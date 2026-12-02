@@ -1,15 +1,17 @@
 /* Detection Rules on live data (Phase 3): server-side rule inventory,
-   enable/disable (analyst+), and Sigma import (supported subset). */
+   enable/disable (analyst+), Sigma import (supported subset), a rule detail
+   drawer and a structured rule builder. */
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CheckCircle2, FlaskConical, Import, Upload, XCircle } from 'lucide-react'
+import { CheckCircle2, FlaskConical, Import, Plus, Upload, XCircle } from 'lucide-react'
 import { liveApi, type LiveRule } from '../../lib/liveApi'
 import { useUi } from '../../stores/ui'
 import { can } from '../../lib/rbac'
 import { ago } from '../../lib/time'
 import { cn } from '../../lib/cn'
 import {
-  Button, Drawer, GenericPill, Mono, PageHead, SectionTitle, SevBadge, StatCard, Toggle,
+  Button, Drawer, Field, GenericPill, inputCls, JsonView, KV, Mono, PageHead, SectionTitle,
+  Select, SevBadge, StatCard, Toggle,
 } from '../../components/ui'
 
 const SAMPLE = `title: Suspicious service installation
@@ -27,6 +29,12 @@ tags:
     - attack.t1543.003
 level: medium`
 
+const EVENT_TYPES = [
+  'process.create', 'process.terminate', 'file.write', 'file.delete', 'net.connect',
+  'dns.query', 'auth.logon', 'auth.logon_fail', 'registry.set', 'service.install',
+  'task.change', 'host.metrics',
+]
+
 export function LiveRules() {
   const session = useUi((s) => s.session)
   const pushToast = useUi((s) => s.pushToast)
@@ -35,6 +43,16 @@ export function LiveRules() {
   const [importOpen, setImportOpen] = useState(false)
   const [sigma, setSigma] = useState(SAMPLE)
   const [busy, setBusy] = useState(false)
+
+  const [createOpen, setCreateOpen] = useState(false)
+  const [selected, setSelected] = useState<LiveRule | null>(null)
+  const [name, setName] = useState('')
+  const [sev, setSev] = useState<LiveRule['severity']>('medium')
+  const [mitre, setMitre] = useState('')
+  const [evType, setEvType] = useState('process.create')
+  const [field, setField] = useState('image')
+  const [op, setOp] = useState<'eq' | 'contains'>('contains')
+  const [value, setValue] = useState('')
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['live-rules'],
@@ -71,6 +89,30 @@ export function LiveRules() {
     }
   }
 
+  const doCreate = async () => {
+    setBusy(true)
+    try {
+      const rule = await liveApi.createRule({
+        name: name.trim(),
+        format: 'structured',
+        severity: sev,
+        mitre: mitre.trim() || 'none',
+        enabled: false,
+        content: JSON.stringify({ match: { type: evType, field, op, value } }),
+        spec: { match: { type: evType, field, op, value } },
+      })
+      pushToast('ok', 'Rule created', `${rule.name} — disabled until you arm it`)
+      setCreateOpen(false)
+      setName('')
+      setValue('')
+      await refetch()
+    } catch (e) {
+      pushToast('err', 'Create failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div>
       <PageHead
@@ -81,9 +123,14 @@ export function LiveRules() {
           </span>
         }
         actions={
-          <Button size="sm" variant="primary" disabled={!canWrite} onClick={() => setImportOpen(true)} title={!canWrite ? 'Requires analyst or admin' : undefined}>
-            <Import size={12} /> Import Sigma
-          </Button>
+          <div className="flex gap-2">
+            <Button size="sm" variant="ghost" disabled={!canWrite} onClick={() => setCreateOpen(true)} title={!canWrite ? 'Requires analyst or admin' : undefined}>
+              <Plus size={12} /> New rule
+            </Button>
+            <Button size="sm" variant="primary" disabled={!canWrite} onClick={() => setImportOpen(true)} title={!canWrite ? 'Requires analyst or admin' : undefined}>
+              <Import size={12} /> Import Sigma
+            </Button>
+          </div>
         }
       />
 
@@ -114,7 +161,7 @@ export function LiveRules() {
               </thead>
               <tbody>
                 {rules.map((r) => (
-                  <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-panel-2">
+                  <tr key={r.id} className="cursor-pointer border-b border-border/60 last:border-0 hover:bg-panel-2" onClick={() => setSelected(r)}>
                     <td className="px-2.5 py-2">
                       <div className="text-[12.5px] font-semibold">{r.name}</div>
                       <div className="font-mono text-[10px] text-fg-subtle">v{r.version}</div>
@@ -124,7 +171,7 @@ export function LiveRules() {
                     <td className="px-2.5 py-2"><Mono className="text-[10.5px] text-fg-muted">{r.mitre}</Mono></td>
                     <td className="px-2.5 py-2"><Mono className="font-semibold">{r.hits7d}</Mono></td>
                     <td className="px-2.5 py-2"><Mono className="text-[10px] text-fg-subtle">{r.lastHit ? ago(new Date(r.lastHit).getTime()) : 'never'}</Mono></td>
-                    <td className="px-2.5 py-2">
+                    <td className="px-2.5 py-2" onClick={(e) => e.stopPropagation()}>
                       <span className="flex items-center gap-2">
                         <Toggle checked={r.enabled} disabled={!canWrite} onChange={() => void toggle(r)} />
                         <span className="text-[10.5px] text-fg-subtle">{r.enabled ? 'on' : 'off'}</span>
@@ -142,6 +189,97 @@ export function LiveRules() {
         The engine evaluates enabled rules against new events every 20 seconds. Sigma import supports the lite subset: title, level, tags (MITRE), logsource.service and a single selection with EventID / Field|contains / Field|in_iocs.
       </div>
 
+      {/* ----- rule detail ----- */}
+      <Drawer
+        open={!!selected}
+        onClose={() => setSelected(null)}
+        width="600px"
+        title={selected ? (
+          <div>
+            <Mono className="text-[10px] text-fg-subtle">rule-{selected.id.slice(0, 8)} · v{selected.version}</Mono>
+            <div className="text-[13px] font-bold">{selected.name}</div>
+          </div>
+        ) : null}
+        footer={selected ? (
+          <div className="flex items-center justify-between">
+            <GenericPill className={selected.enabled ? 'pill-resolved' : 'pill-fp'}>{selected.enabled ? 'armed' : 'disabled'}</GenericPill>
+            <Button size="sm" variant="primary" disabled={!canWrite} onClick={() => { void toggle(selected); setSelected(null) }}>
+              {selected.enabled ? 'Disable rule' : 'Enable rule'}
+            </Button>
+          </div>
+        ) : null}
+      >
+        {selected && (
+          <div>
+            <div className="mb-3 flex items-center gap-2">
+              <SevBadge sev={selected.severity} />
+              <Mono className="text-[10.5px] text-fg-muted">{selected.mitre}</Mono>
+              <Mono className="ml-auto text-[10.5px] text-fg-subtle">{selected.format}</Mono>
+            </div>
+            <KV rows={[
+              { k: 'Rule ID', v: selected.id, mono: true },
+              { k: 'Hits (7d)', v: String(selected.hits7d) },
+              { k: 'Last hit', v: selected.lastHit ? ago(new Date(selected.lastHit).getTime()) : 'never' },
+              { k: 'Created', v: ago(new Date(selected.createdAt).getTime()) },
+            ]} />
+            <div className="mt-4">
+              <SectionTitle>Compiled spec</SectionTitle>
+              <JsonView value={selected.spec} />
+            </div>
+            <div className="mt-4">
+              <SectionTitle>Source</SectionTitle>
+              <pre className="max-h-72 overflow-auto rounded-lg border border-border bg-bg p-3 font-mono text-[10.5px] leading-relaxed text-fg-muted">{selected.content || '—'}</pre>
+            </div>
+            <div className="mt-4 rounded-lg border border-dashed border-border p-2.5 text-[10px] leading-snug text-fg-subtle">
+              The engine compiles the spec into a SQL predicate over the events table. Threshold rules additionally group by endpoint inside a time window.
+            </div>
+          </div>
+        )}
+      </Drawer>
+
+      {/* ----- create rule ----- */}
+      <Drawer
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        width="600px"
+        title={<span className="text-[13px] font-bold">New detection rule</span>}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button variant="primary" disabled={busy || !canWrite || !name.trim() || !value.trim()} onClick={() => void doCreate()}>
+              {busy ? 'Creating…' : 'Create rule'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Rule name"><input className={inputCls} placeholder="e.g. Encoded PowerShell" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Severity">
+            <Select ariaLabel="Severity" value={sev} onChange={(v) => setSev(v as LiveRule['severity'])} options={[
+              { value: 'critical', label: 'Critical' }, { value: 'high', label: 'High' },
+              { value: 'medium', label: 'Medium' }, { value: 'low', label: 'Low' },
+            ]} className="w-full" />
+          </Field>
+          <Field label="ATT&CK technique"><input className={inputCls} placeholder="e.g. T1059.001" value={mitre} onChange={(e) => setMitre(e.target.value)} /></Field>
+          <Field label="Event type">
+            <Select ariaLabel="Event type" value={evType} onChange={setEvType} options={EVENT_TYPES.map((t) => ({ value: t, label: t }))} className="w-full" />
+          </Field>
+          <Field label="Field"><input className={inputCls} placeholder="image, commandLine, eventId…" value={field} onChange={(e) => setField(e.target.value)} /></Field>
+          <Field label="Operator">
+            <Select ariaLabel="Operator" value={op} onChange={(v) => setOp(v as 'eq' | 'contains')} options={[{ value: 'contains', label: 'contains' }, { value: 'eq', label: 'equals' }]} className="w-full" />
+          </Field>
+        </div>
+        <div className="mt-3">
+          <Field label="Match value" hint="The rule fires when the selected field matches this value on the chosen event type.">
+            <input className={inputCls} placeholder="e.g. -enc" value={value} onChange={(e) => setValue(e.target.value)} />
+          </Field>
+        </div>
+        <div className="mt-3 rounded-lg border border-dashed border-border p-2.5 text-[10.5px] leading-snug text-fg-subtle">
+          Rules are created disabled. Use <b className="text-fg-muted">Import Sigma</b> for YAML rules with tags and logsource filters.
+        </div>
+      </Drawer>
+
+      {/* ----- sigma import ----- */}
       <Drawer
         open={importOpen}
         onClose={() => setImportOpen(false)}

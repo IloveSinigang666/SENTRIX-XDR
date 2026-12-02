@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -41,6 +43,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, store.ErrNotFound) {
 		// Constant-ish time: still run bcrypt against a dummy hash.
 		_ = bcrypt.CompareHashAndPassword([]byte("$2a$10$C6UzMDM.H6dfI/f/IKcEeO7KrTbiQyOpDCJUzAuE8zWqbpGjcN0Ha"), []byte(in.Password))
+		s.auditActor(r, "", in.Email, "AUTH_LOGIN", in.Email, "failure")
 		writeErr(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
@@ -49,10 +52,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u.Status != "active" {
+		s.auditActor(r, u.ID, u.Name, "AUTH_LOGIN", u.Email, "failure")
 		writeErr(w, http.StatusForbidden, "account disabled")
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
+		s.auditActor(r, u.ID, u.Name, "AUTH_LOGIN", u.Email, "failure")
 		writeErr(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
@@ -61,6 +66,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "token signing failed")
 		return
 	}
+	s.auditActor(r, u.ID, u.Name, "AUTH_LOGIN", u.Email, "success")
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": u})
 }
 
@@ -118,10 +124,20 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	offset, _ := strconv.Atoi(q.Get("offset"))
+	var since time.Time
+	if v := q.Get("since"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "since must be RFC3339")
+			return
+		}
+		since = t
+	}
 	items, total, err := s.store.ListEvents(r.Context(), store.EventFilter{
 		EndpointID: q.Get("endpointId"),
 		Type:       q.Get("type"),
 		Q:          q.Get("q"),
+		Since:      since,
 		Limit:      limit,
 		Offset:     offset,
 	})
@@ -130,6 +146,47 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
+}
+
+// handlePurgeEvents deletes events in bulk (admin). Scope comes as an optional
+// JSON body: { "before": RFC3339, "types": ["security_event", ...],
+// "syntheticOnly": bool }. Every call lands in the audit ledger.
+func (s *Server) handlePurgeEvents(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Before        string   `json:"before"`
+		Types         []string `json:"types"`
+		SyntheticOnly bool     `json:"syntheticOnly"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	sc := store.PurgeScope{Types: in.Types, SyntheticOnly: in.SyntheticOnly}
+	if in.Before != "" {
+		t, err := time.Parse(time.RFC3339, in.Before)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "before must be RFC3339")
+			return
+		}
+		sc.Before = &t
+	}
+	deleted, err := s.store.PurgeEvents(r.Context(), sc)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "purge failed")
+		return
+	}
+	scope := "all"
+	if sc.Before != nil {
+		scope = "before " + in.Before
+	}
+	if len(sc.Types) > 0 {
+		scope = strings.Join(sc.Types, ",")
+	}
+	if sc.SyntheticOnly {
+		scope += " (synthetic only)"
+	}
+	s.audit(r, "EVENTS_PURGE", scope, fmt.Sprintf("deleted %d events", deleted))
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
 }
 
 // handleIngest accepts event batches. Auth is service token (synthetic,
@@ -233,6 +290,7 @@ func (s *Server) handleCreateEnrollment(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, "code creation failed")
 		return
 	}
+	s.audit(r, "ENROLLMENT_CREATE", c.Code, "success")
 	writeJSON(w, http.StatusCreated, c)
 }
 
@@ -255,6 +313,7 @@ func (s *Server) handleRevokeEnrollment(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, "revoke failed")
 		return
 	}
+	s.audit(r, "ENROLLMENT_REVOKE", r.PathValue("code"), "success")
 	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
 }
 
@@ -277,6 +336,7 @@ func (s *Server) handleRedeem(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, "enrollment failed")
 	default:
+		s.auditActor(r, "", "system", "ENROLLMENT_REDEEM", in.Hostname, "success")
 		writeJSON(w, http.StatusCreated, map[string]any{"endpoint": e, "agentToken": agentToken})
 	}
 }

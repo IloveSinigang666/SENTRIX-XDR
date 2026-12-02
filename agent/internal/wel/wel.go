@@ -20,9 +20,9 @@ var (
 )
 
 const (
-	evtQueryChannelPath     = 1
-	evtQueryReverseDirection = 0x100
-	evtRenderEventXml       = 1
+	evtQueryChannelPath      = 1
+	evtQueryReverseDirection = 0x200 // EvtQueryReverseDirection (SDK value)
+	evtRenderEventXml        = 1
 )
 
 // Query is a handle to an active event query.
@@ -64,11 +64,9 @@ func (q EvtHandle) Next(max uint32) ([]syscall.Handle, error) {
 		0xFFFFFFFF, 0, uintptr(unsafe.Pointer(&returned)),
 	)
 	if r == 0 {
-		if err == syscall.ERROR_NO_MORE_FILES || err == windows.ERROR_NO_MORE_FILES {
-			return nil, nil
-		}
-		// ERROR_NO_MORE_ITEMS (0x80070103 style) also means end-of-stream.
-		if err.(syscall.Errno) == 38 {
+		// end-of-stream variants: ERROR_NO_MORE_FILES (38) and
+		// ERROR_NO_MORE_ITEMS (259) both mean the cursor is exhausted.
+		if e, ok := err.(syscall.Errno); ok && (e == 38 || e == windows.ERROR_NO_MORE_ITEMS) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("EvtNext: %v", err)

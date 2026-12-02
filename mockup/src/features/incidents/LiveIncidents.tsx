@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Flame, MessageSquarePlus } from 'lucide-react'
+import { ChevronRight, Flame, MessageSquarePlus, Search } from 'lucide-react'
 import { liveApi, type LiveDetection } from '../../lib/liveApi'
 import { useUi } from '../../stores/ui'
 import { can } from '../../lib/rbac'
@@ -22,8 +22,11 @@ export function LiveIncidents() {
   const canWrite = can(session?.role, 'write')
 
   const [status, setStatus] = useState<(typeof STATUSES)[number]>('all')
+  const [q, setQ] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [note, setNote] = useState('')
+  const [sel, setSel] = useState<Set<string>>(new Set())
+  const [bulkBusy, setBulkBusy] = useState(false)
 
   const { data, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: ['live-incidents', status],
@@ -38,7 +41,14 @@ export function LiveIncidents() {
     staleTime: 20_000,
   })
 
-  const incidents = data?.items ?? []
+  const incidents = useMemo(() => {
+    const rows = data?.items ?? []
+    const needle = q.trim().toLowerCase()
+    if (!needle) return rows
+    return rows.filter((i) =>
+      `${i.id} ${i.title} ${i.status} ${i.summary} ${(i.endpointIds ?? []).join(' ')}`.toLowerCase().includes(needle),
+    )
+  }, [data, q])
   const selected = incidents.find((i) => i.id === selectedId) ?? incidents[0] ?? null
 
   useEffect(() => { setNote('') }, [selected?.id])
@@ -71,6 +81,30 @@ export function LiveIncidents() {
     }
   }
 
+  const toggleSel = (id: string) => {
+    setSel((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const bulkStatus = async (next: 'open' | 'investigating' | 'contained' | 'closed') => {
+    if (sel.size === 0) return
+    setBulkBusy(true)
+    try {
+      await Promise.all([...sel].map((id) => liveApi.setIncidentStatus(id, next)))
+      pushToast('ok', 'Incidents updated', `${sel.size} incident(s) → ${next}`)
+      setSel(new Set())
+      await refetch()
+    } catch (e) {
+      pushToast('err', 'Bulk update failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
   return (
     <div>
       <PageHead
@@ -96,8 +130,23 @@ export function LiveIncidents() {
             {s === 'all' ? 'All' : s}
           </button>
         ))}
+        <div className="relative min-w-[180px] flex-1 md:max-w-[300px]">
+          <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" />
+          <input className={inputCls + ' pl-8'} placeholder="Search title, status, endpoint…" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
         <span className="ml-auto text-[11px] text-fg-subtle">{incidents.length} shown</span>
       </div>
+
+      {sel.size > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-accent/40 bg-accent-soft px-3 py-2">
+          <span className="text-[11.5px] font-semibold text-accent">{sel.size} selected</span>
+          <span className="text-[10.5px] text-fg-subtle">Bulk status:</span>
+          {(['investigating', 'contained', 'closed'] as const).map((s) => (
+            <Button key={s} size="sm" variant="ghost" disabled={bulkBusy || !canWrite} onClick={() => void bulkStatus(s)}>{s}</Button>
+          ))}
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSel(new Set())}>Clear</Button>
+        </div>
+      )}
 
       {isLoading && <div className="rounded-xl border border-border bg-panel p-8 text-center text-[12px] text-fg-subtle">Loading incidents…</div>}
       {isError && <div className="rounded-xl border border-err/40 bg-err/5 p-4 text-[12px] text-fg-muted">Live API unreachable: {error instanceof Error ? error.message : 'unknown error'}.</div>}
@@ -113,27 +162,35 @@ export function LiveIncidents() {
           <div className="col-span-12 overflow-hidden rounded-xl border border-border bg-panel lg:col-span-5">
             <div className="max-h-[600px] overflow-y-auto">
               {incidents.map((i) => (
-                <button
+                <div
                   key={i.id}
-                  onClick={() => setSelectedId(i.id)}
                   className={cn(
                     'flex w-full items-start gap-2 border-b border-border/60 px-3 py-2.5 text-left last:border-0',
                     selected?.id === i.id ? 'bg-accent-soft' : 'hover:bg-panel-2',
                   )}
                 >
-                  <Flame size={14} className={cn('mt-0.5 flex-none', i.sev === 'critical' ? 'text-err' : i.sev === 'high' ? 'text-warn' : 'text-fg-subtle')} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <GenericPill className="pill-progress text-[9.5px] capitalize">{i.status}</GenericPill>
-                      <span className="ml-auto font-mono text-[9.5px] text-fg-subtle">{ago(new Date(i.openedAt).getTime())}</span>
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-3 w-3 flex-none accent-[var(--accent)]"
+                    checked={sel.has(i.id)}
+                    onChange={() => toggleSel(i.id)}
+                    aria-label={`Select ${i.title}`}
+                  />
+                  <button onClick={() => setSelectedId(i.id)} className="flex min-w-0 flex-1 items-start gap-2 text-left">
+                    <Flame size={14} className={cn('mt-0.5 flex-none', i.sev === 'critical' ? 'text-err' : i.sev === 'high' ? 'text-warn' : 'text-fg-subtle')} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <GenericPill className="pill-progress text-[9.5px] capitalize">{i.status}</GenericPill>
+                        <span className="ml-auto font-mono text-[9.5px] text-fg-subtle">{ago(new Date(i.openedAt).getTime())}</span>
+                      </span>
+                      <span className="mt-0.5 block truncate text-[12.5px] font-semibold">{i.title}</span>
+                      <span className="mt-0.5 flex items-center gap-2 text-[10px] text-fg-subtle">
+                        <SevBadge sev={i.sev} />
+                        <span>{(i.detectionIds ?? []).length} linked detections</span>
+                      </span>
                     </span>
-                    <span className="mt-0.5 block truncate text-[12.5px] font-semibold">{i.title}</span>
-                    <span className="mt-0.5 flex items-center gap-2 text-[10px] text-fg-subtle">
-                      <SevBadge sev={i.sev} />
-                      <span>{(i.detectionIds ?? []).length} linked detections</span>
-                    </span>
-                  </span>
-                </button>
+                  </button>
+                </div>
               ))}
             </div>
           </div>

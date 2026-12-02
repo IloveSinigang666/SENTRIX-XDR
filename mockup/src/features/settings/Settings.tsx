@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { useUi } from '../../stores/ui'
 import { useData } from '../../stores/data'
+import { LiveSettings } from './LiveSettings'
 import { can, roleLabel } from '../../lib/rbac'
 import type { Role } from '../../mock/types'
 import { ago } from '../../lib/time'
@@ -47,6 +48,9 @@ export function SettingsPage() {
 
   const actor = session?.name ?? 'demo'
   const isAdmin = can(session?.role, 'admin')
+
+  /* Live API session: real identity + users table. */
+  if (session?.source === 'live') return <LiveSettings />
 
   const savePrefs = () => {
     auditAction('SETTINGS_SAVE', 'notification preferences', actor)
@@ -113,7 +117,7 @@ export function SettingsPage() {
                     session?.role === r ? 'border-accent bg-accent-soft' : 'border-border hover:border-fg-subtle',
                   )}
                 >
-                  <span className={cn('flex h-6 w-6 flex-none items-center justify-center rounded-md text-[10px] font-bold', session?.role === r ? 'bg-accent text-white' : 'bg-panel-2 text-fg-muted')}>{r[0].toUpperCase()}</span>
+                  <span className={cn('flex h-6 w-6 flex-none items-center justify-center rounded-md text-[10px] font-bold', session?.role === r ? 'bg-accent text-accent-contrast' : 'bg-panel-2 text-fg-muted')}>{r[0].toUpperCase()}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12px] font-semibold capitalize">{roleLabel(r)}</span>
                     <span className="block text-[10.5px] text-fg-subtle">

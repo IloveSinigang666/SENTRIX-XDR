@@ -89,9 +89,15 @@ func (s *Server) Routes() http.Handler {
 			r.Get("/iocs/enrich", s.handleEnrich)
 			r.Get("/export/events.csv", s.handleExportEvents)
 			r.Get("/export/detections.csv", s.handleExportDetections)
+			r.With(s.requireRole("admin")).Post("/events/purge", s.handlePurgeEvents)
+			r.With(s.requireRole("admin")).Get("/audit", s.handleListAudit)
+			r.With(s.requireRole("admin")).Get("/users", s.handleListUsers)
+			r.With(s.requireRole("admin")).Get("/iocs/providers", s.handleIocProviders)
 
 			// write: analyst and above
 			r.With(s.requireRole("analyst")).Patch("/detections/{id}/status", s.handleDetectionStatus)
+			r.With(s.requireRole("analyst")).Post("/detections/{id}/notes", s.handleDetectionNote)
+			r.With(s.requireRole("analyst")).Post("/detections/{id}/escalate", s.handleEscalateDetection)
 			r.With(s.requireRole("analyst")).Post("/rules", s.handleCreateRule)
 			r.With(s.requireRole("analyst")).Patch("/rules/{id}/enabled", s.handleRuleEnabled)
 			r.With(s.requireRole("analyst")).Post("/rules/import", s.handleImportSigma)
@@ -105,6 +111,9 @@ func (s *Server) Routes() http.Handler {
 			r.With(s.requireRole("analyst")).Post("/webhooks", s.handleCreateWebhook)
 			r.With(s.requireRole("admin")).Delete("/webhooks/{id}", s.handleDeleteWebhook)
 			r.With(s.requireRole("admin")).Post("/bench", s.handleBench)
+			r.With(s.requireRole("admin")).Post("/users", s.handleCreateUser)
+			r.With(s.requireRole("admin")).Patch("/users/{id}", s.handleUpdateUser)
+			r.With(s.requireRole("admin")).Post("/endpoints/{id}/revoke", s.handleRevokeEndpoint)
 
 			// enrollment management: admin only (locked decision: RBAC day one)
 			r.Route("/enrollment", func(r chi.Router) {

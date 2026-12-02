@@ -3,14 +3,14 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { ChevronRight, Cog, Flame, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { ChevronRight, Cog, Flame, MessageSquarePlus, Search, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react'
 import { liveApi, type LiveDetection } from '../../lib/liveApi'
 import { useUi } from '../../stores/ui'
 import { can } from '../../lib/rbac'
 import { ago } from '../../lib/time'
 import { cn } from '../../lib/cn'
 import {
-  Button, EmptyState, GenericPill, JsonView, Mono, PageHead, Progress, SevBadge, SectionTitle, Select, StatCard,
+  Button, EmptyState, GenericPill, inputCls, JsonView, Mono, PageHead, Progress, SevBadge, SectionTitle, Select, StatCard,
 } from '../../components/ui'
 
 const SEV_CLASS: Record<string, string> = {
@@ -30,7 +30,10 @@ export function LiveDetectionCenter() {
 
   const [status, setStatus] = useState<(typeof STATUSES)[number]>('all')
   const [sev, setSev] = useState('all')
+  const [q, setQ] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
 
   const { data, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: ['live-detections', status, sev],
@@ -40,7 +43,14 @@ export function LiveDetectionCenter() {
     retry: 1,
   })
 
-  const items = data?.items ?? []
+  const items = useMemo(() => {
+    const rows = data?.items ?? []
+    const needle = q.trim().toLowerCase()
+    if (!needle) return rows
+    return rows.filter((d) =>
+      `${d.id} ${d.title} ${d.hostname} ${d.mitre} ${d.status}`.toLowerCase().includes(needle),
+    )
+  }, [data, q])
   const selected = items.find((d) => d.id === selectedId) ?? items[0] ?? null
 
   const bySev = useMemo(() => {
@@ -56,6 +66,35 @@ export function LiveDetectionCenter() {
       await refetch()
     } catch (e) {
       pushToast('err', 'Update failed', e instanceof Error ? e.message : 'unknown error')
+    }
+  }
+
+  const addNote = async () => {
+    if (!selected || !note.trim()) return
+    setBusy(true)
+    try {
+      await liveApi.addDetectionNote(selected.id, note.trim())
+      pushToast('ok', 'Note added', `${selected.hostname} · ${selected.title}`)
+      setNote('')
+      await refetch()
+    } catch (e) {
+      pushToast('err', 'Note failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const escalate = async () => {
+    if (!selected) return
+    setBusy(true)
+    try {
+      const inc = await liveApi.escalateDetection(selected.id)
+      pushToast('ok', 'Escalated to incident', `${inc.title} · ${inc.status}`)
+      navigate('/incidents')
+    } catch (e) {
+      pushToast('err', 'Escalation failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -102,6 +141,10 @@ export function LiveDetectionCenter() {
           options={[{ value: 'all', label: 'All severities' }, { value: 'critical', label: 'Critical' }, { value: 'high', label: 'High' }, { value: 'medium', label: 'Medium' }, { value: 'low', label: 'Low' }]}
           className="w-[150px]"
         />
+        <div className="relative min-w-[180px] flex-1 md:max-w-[280px]">
+          <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" />
+          <input className={inputCls + ' pl-8'} placeholder="Search title, host, ATT&CK…" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
         <span className="ml-auto text-[11px] text-fg-subtle">{isFetching ? 'refreshing…' : 'polling every 6s'}</span>
       </div>
 
@@ -175,6 +218,9 @@ export function LiveDetectionCenter() {
                       className="h-7 text-[11.5px]"
                     />
                   </span>
+                  <Button size="sm" variant="ghost" disabled={!canWrite || busy} onClick={() => void escalate()}>
+                    <Sparkles size={11} /> Escalate to incident
+                  </Button>
                   {!canWrite && <span className="text-[10px] text-warn">analyst role required to triage</span>}
                 </div>
               </div>
@@ -191,6 +237,33 @@ export function LiveDetectionCenter() {
                     <span>Confidence</span><span className="font-mono text-fg">{selected.confidence}%</span>
                   </div>
                   <Progress value={selected.confidence} tone={selected.confidence >= 80 ? 'ok' : selected.confidence >= 60 ? 'accent' : 'warn'} />
+                </div>
+
+                <SectionTitle right={<span className="text-[10px] text-fg-subtle">{selected.notes?.length ?? 0} notes</span>}>Analyst notes</SectionTitle>
+                <div className="space-y-2">
+                  {(selected.notes ?? []).length === 0 && <div className="text-[11px] text-fg-subtle">No notes yet. Record triage context for the next analyst.</div>}
+                  {(selected.notes ?? []).map((n, i) => (
+                    <div key={`${n.ts}-${i}`} className="rounded-lg border border-border bg-bg p-2.5">
+                      <div className="flex items-center gap-2 text-[10px] text-fg-subtle">
+                        <span className="font-semibold text-fg-muted">{n.who}</span>
+                        <span>·</span>
+                        <Mono>{ago(new Date(n.ts).getTime())}</Mono>
+                      </div>
+                      <p className="mt-1 whitespace-pre-wrap text-[11.5px] leading-relaxed text-fg-muted">{n.text}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 flex items-start gap-2">
+                  <textarea
+                    className="min-h-[62px] flex-1 resize-y rounded-lg border border-border bg-bg p-2 text-[11.5px] text-fg outline-none placeholder:text-fg-subtle focus:border-accent"
+                    placeholder={canWrite ? 'Add triage note…' : 'Analyst role required'}
+                    value={note}
+                    disabled={!canWrite}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                  <Button size="sm" variant="primary" disabled={!canWrite || busy || !note.trim()} onClick={() => void addNote()}>
+                    <MessageSquarePlus size={11} /> Add
+                  </Button>
                 </div>
               </div>
             </div>

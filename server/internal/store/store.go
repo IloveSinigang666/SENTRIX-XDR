@@ -442,6 +442,7 @@ type EventFilter struct {
 	EndpointID string
 	Type       string
 	Q          string
+	Since      time.Time
 	Limit      int
 	Offset     int
 }
@@ -452,6 +453,10 @@ func (s *Store) ListEvents(ctx context.Context, f EventFilter) ([]Event, int, er
 	if f.EndpointID != "" {
 		args = append(args, f.EndpointID)
 		where += fmt.Sprintf(" AND e.endpoint_id = $%d", len(args))
+	}
+	if !f.Since.IsZero() {
+		args = append(args, f.Since)
+		where += fmt.Sprintf(" AND e.ts >= $%d", len(args))
 	}
 	if f.Type != "" {
 		args = append(args, f.Type)
@@ -487,6 +492,36 @@ func (s *Store) ListEvents(ctx context.Context, f EventFilter) ([]Event, int, er
 		out = append(out, ev)
 	}
 	return out, total, rows.Err()
+}
+
+// PurgeScope selects which events to delete. A zero scope clears everything.
+type PurgeScope struct {
+	Before        *time.Time // only events strictly older than this
+	Types         []string   // only these event types (nil = any)
+	SyntheticOnly bool       // only is_synthetic = true rows (eventgen lab data)
+}
+
+// PurgeEvents deletes matching rows and returns how many were removed.
+// The admin purge endpoint calls this; every call is audit-logged there.
+func (s *Store) PurgeEvents(ctx context.Context, sc PurgeScope) (int64, error) {
+	where := "WHERE TRUE"
+	args := []any{}
+	if sc.Before != nil {
+		args = append(args, *sc.Before)
+		where += fmt.Sprintf(" AND ts < $%d", len(args))
+	}
+	if len(sc.Types) > 0 {
+		args = append(args, sc.Types)
+		where += fmt.Sprintf(" AND type = ANY($%d)", len(args))
+	}
+	if sc.SyntheticOnly {
+		where += " AND is_synthetic"
+	}
+	tag, err := s.Pool.Exec(ctx, "DELETE FROM events "+where, args...)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 /* ---------------- overview ---------------- */

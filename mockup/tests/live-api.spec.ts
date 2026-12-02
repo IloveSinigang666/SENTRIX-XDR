@@ -27,22 +27,21 @@ test('live api mode renders server data', async ({ page }) => {
   await expect(page).toHaveURL(/\/login$/)
 
   /* enable live mode and sign in with the seeded admin */
-  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Live API' }).click()
   await page.getByPlaceholder(/Username|name@/i).or(page.locator('input').first()).fill('t.reyes@corp.local')
   const pw = page.locator('input[type="password"]')
   await pw.fill('aegis-demo')
   await page.getByRole('button', { name: /Sign in to live API/i }).click()
 
-  /* Overview should show live stats — 3 eventgen hosts enrolled earlier */
+  /* Overview should show live stats for the enrolled host */
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
   await expect(page.getByText('live API data', { exact: false })).toBeVisible()
-  await expect(page.getByText('eventgen-lab').first()).toBeVisible({ timeout: 8000 })
+  await expect(page.getByText('windows-agents').first()).toBeVisible({ timeout: 8000 })
 
   /* Endpoints page: real inventory table */
   await page.getByRole('link', { name: /^Endpoints$/ }).click()
   await expect(page.getByRole('heading', { name: 'Endpoints' })).toBeVisible()
-  await expect(page.getByText('LAB-GEN-01')).toBeVisible({ timeout: 8000 })
-  await expect(page.getByText('eventgen-lab').first()).toBeVisible()
+  await expect(page.getByText('PHOENIX-WS-01').first()).toBeVisible({ timeout: 8000 })
 
   /* Phase 2: live endpoint detail — click a real host row */
   await page.getByText('PHOENIX-WS-01').first().click()
@@ -56,6 +55,19 @@ test('live api mode renders server data', async ({ page }) => {
   await page.locator('tbody tr').first().click()
   await expect(page.getByText('Copy payload')).toBeVisible()
   await page.keyboard.press('Escape')
+
+  /* Phase 4: live Process Explorer — per-PID tree + enriched inspector */
+  await page.getByRole('link', { name: /Process Explorer/ }).click()
+  await expect(page.getByRole('heading', { name: 'Process Explorer' })).toBeVisible()
+  await expect(page.getByText('live process graph', { exact: false })).toBeVisible({ timeout: 8000 })
+  await expect(page.getByText('Process inspector')).toBeVisible()
+  const procRows = page.locator('div.group.cursor-pointer')
+  if ((await procRows.count()) > 0) {
+    await procRows.first().click()
+    await expect(page.getByText('Image path')).toBeVisible()
+    await expect(page.getByText('SHA-256')).toBeVisible()
+    await expect(page.getByText('Signature', { exact: true })).toBeVisible()
+  }
 
   /* Phase 3: live Detection Center — server-side engine output */
   await page.getByRole('link', { name: /Detection Center/ }).click()
@@ -82,7 +94,7 @@ test('live api mode renders server data', async ({ page }) => {
 
   /* Phase 4: live Reports — generate + preview from real tables */
   await page.getByRole('link', { name: /^Reports$/ }).click()
-  await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible()
   await page.getByRole('button', { name: /Generate Security posture/i }).click()
   await expect(page.getByText('AEGIS EDR', { exact: false }).first()).toBeVisible({ timeout: 8000 })
   await page.getByRole('button', { name: 'Close', exact: true }).click()
@@ -92,9 +104,11 @@ test('live api mode renders server data', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Response Center' })).toBeVisible()
   await expect(page.getByText('approval-gated', { exact: false })).toBeVisible({ timeout: 8000 })
 
-  /* Phase 5: live Threat Intel — enrichment against the local feed */
+  /* Phase 5: live Threat Intel — indicators tab + enrichment lookup tab */
   await page.getByRole('link', { name: /Threat Intelligence/ }).click()
   await expect(page.getByRole('heading', { name: 'Threat Intelligence' })).toBeVisible()
+  await expect(page.getByText(/live IOC table/).first()).toBeVisible({ timeout: 8000 })
+  await page.getByRole('button', { name: 'Enrichment lookup' }).click()
   await page.getByPlaceholder(/185\.220\.101\.47/).fill('185.220.101.47')
   await page.getByRole('button', { name: /^Enrich$/ }).click()
   await expect(page.getByText('malicious', { exact: true }).first()).toBeVisible({ timeout: 8000 })

@@ -117,6 +117,7 @@ type Detection struct {
 	Description string  `json:"description"`
 	Evidence    json.RawMessage `json:"evidence"`
 	Mitre       string  `json:"mitre"`
+	Notes       json.RawMessage `json:"notes"`
 	TS          string  `json:"ts"`
 	UpdatedAt   string  `json:"updatedAt"`
 }
@@ -146,7 +147,7 @@ func (s *Store) ListDetections(ctx context.Context, status, sev, endpointID stri
 	}
 	args = append(args, limit, offset)
 	rows, err := s.Pool.Query(ctx, `SELECT d.id, d.rule_id::text, d.endpoint_id, ep.hostname,
-		d.sev, d.confidence, d.status, d.title, d.description, d.evidence, d.mitre,
+		d.sev, d.confidence, d.status, d.title, d.description, d.evidence, d.mitre, d.notes,
 		d.ts::text, d.updated_at::text
 		FROM detections d JOIN endpoints ep ON ep.id = d.endpoint_id `+where+
 		" ORDER BY (CASE d.sev WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END), d.ts DESC"+
@@ -159,7 +160,7 @@ func (s *Store) ListDetections(ctx context.Context, status, sev, endpointID stri
 	for rows.Next() {
 		var d Detection
 		if err := rows.Scan(&d.ID, &d.RuleID, &d.EndpointID, &d.Hostname, &d.Sev, &d.Confidence,
-			&d.Status, &d.Title, &d.Description, &d.Evidence, &d.Mitre, &d.TS, &d.UpdatedAt); err != nil {
+			&d.Status, &d.Title, &d.Description, &d.Evidence, &d.Mitre, &d.Notes, &d.TS, &d.UpdatedAt); err != nil {
 			return nil, 0, err
 		}
 		out = append(out, d)
@@ -177,12 +178,99 @@ func (s *Store) SetDetectionStatus(ctx context.Context, id, status string) (Dete
 	}
 	var d Detection
 	err = s.Pool.QueryRow(ctx, `SELECT d.id, d.rule_id::text, d.endpoint_id, ep.hostname,
-		d.sev, d.confidence, d.status, d.title, d.description, d.evidence, d.mitre,
+		d.sev, d.confidence, d.status, d.title, d.description, d.evidence, d.mitre, d.notes,
 		d.ts::text, d.updated_at::text
 		FROM detections d JOIN endpoints ep ON ep.id = d.endpoint_id WHERE d.id = $1`, id).
 		Scan(&d.ID, &d.RuleID, &d.EndpointID, &d.Hostname, &d.Sev, &d.Confidence, &d.Status,
-			&d.Title, &d.Description, &d.Evidence, &d.Mitre, &d.TS, &d.UpdatedAt)
+			&d.Title, &d.Description, &d.Evidence, &d.Mitre, &d.Notes, &d.TS, &d.UpdatedAt)
 	return d, err
+}
+
+// DetectionByID returns one detection with its endpoint hostname.
+func (s *Store) DetectionByID(ctx context.Context, id string) (Detection, error) {
+	var d Detection
+	err := s.Pool.QueryRow(ctx, `SELECT d.id, d.rule_id::text, d.endpoint_id, ep.hostname,
+		d.sev, d.confidence, d.status, d.title, d.description, d.evidence, d.mitre, d.notes,
+		d.ts::text, d.updated_at::text
+		FROM detections d JOIN endpoints ep ON ep.id = d.endpoint_id WHERE d.id = $1`, id).
+		Scan(&d.ID, &d.RuleID, &d.EndpointID, &d.Hostname, &d.Sev, &d.Confidence, &d.Status,
+			&d.Title, &d.Description, &d.Evidence, &d.Mitre, &d.Notes, &d.TS, &d.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return d, ErrNotFound
+	}
+	return d, err
+}
+
+func (s *Store) AddDetectionNote(ctx context.Context, id, who, text string) (Detection, error) {
+	note, _ := json.Marshal(map[string]any{"who": who, "text": text, "ts": timeNowRFC3339()})
+	ct, err := s.Pool.Exec(ctx, `UPDATE detections SET notes = notes || $2::jsonb, updated_at = now() WHERE id = $1`, id, note)
+	if err != nil {
+		return Detection{}, err
+	}
+	if ct.RowsAffected() == 0 {
+		return Detection{}, ErrNotFound
+	}
+	return s.DetectionByID(ctx, id)
+}
+
+var sevRank = map[string]int{"low": 0, "medium": 1, "high": 2, "critical": 3}
+
+// EscalateDetection attaches a detection to an open incident for the endpoint,
+// creating an incident when none exists. It is idempotent per detection.
+func (s *Store) EscalateDetection(ctx context.Context, id, actor string) (Incident, error) {
+	d, err := s.DetectionByID(ctx, id)
+	if err != nil {
+		return Incident{}, err
+	}
+
+	var incID string
+	err = s.Pool.QueryRow(ctx, `SELECT id FROM incidents WHERE detection_ids ? $1 LIMIT 1`, id).Scan(&incID)
+	if err == nil {
+		return s.IncidentByID(ctx, incID)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Incident{}, err
+	}
+
+	err = s.Pool.QueryRow(ctx, `SELECT id FROM incidents
+		WHERE status IN ('open','investigating') AND endpoint_ids ? $1 LIMIT 1`, d.EndpointID).Scan(&incID)
+	if err == nil {
+		tl, _ := json.Marshal(map[string]any{
+			"ts": timeNowRFC3339(), "who": actor, "kind": "detection",
+			"text": "Detection escalated: " + d.Title,
+		})
+		_, err = s.Pool.Exec(ctx, `UPDATE incidents SET
+			detection_ids = detection_ids || $2::jsonb,
+			sev = CASE WHEN $3::int > (CASE sev WHEN 'critical' THEN 3 WHEN 'high' THEN 2 WHEN 'medium' THEN 1 ELSE 0 END)
+				THEN $4 ELSE sev END,
+			timeline = timeline || $5::jsonb,
+			updated_at = now() WHERE id = $1`,
+			incID, `["`+id+`"]`, sevRank[d.Sev], d.Sev, tl)
+		if err != nil {
+			return Incident{}, err
+		}
+		return s.IncidentByID(ctx, incID)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Incident{}, err
+	}
+
+	endpoints, _ := json.Marshal([]string{d.EndpointID})
+	detections, _ := json.Marshal([]string{id})
+	tl, _ := json.Marshal(map[string]any{
+		"ts": timeNowRFC3339(), "who": actor, "kind": "status",
+		"text": "Incident opened from detection " + id,
+	})
+	var newID string
+	err = s.Pool.QueryRow(ctx, `INSERT INTO incidents
+		(title, sev, status, endpoint_ids, detection_ids, summary, timeline)
+		VALUES ($1, $2, 'open', $3, $4, $5, jsonb_build_array($6::jsonb)) RETURNING id`,
+		"Escalated: "+d.Title, d.Sev, endpoints, detections,
+		d.Description, string(tl)).Scan(&newID)
+	if err != nil {
+		return Incident{}, err
+	}
+	return s.IncidentByID(ctx, newID)
 }
 
 /* ---------------- iocs ---------------- */
