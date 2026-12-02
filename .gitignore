@@ -18,6 +18,8 @@ agent/bin/
 
 # local docker volumes
 deploy/data/
+deploy/data-aegis-backup/
+deploy/backups/
 
 # misc
 .DS_Store

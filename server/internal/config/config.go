@@ -18,7 +18,7 @@ type Config struct {
 func Load() Config {
 	return Config{
 		Port:        env("AEGIS_PORT", "8081"),
-		DatabaseURL: env("AEGIS_DATABASE_URL", "postgres://aegis:aegis@localhost:5432/aegis"),
+		DatabaseURL: env("AEGIS_DATABASE_URL", "postgres://edr:edr@localhost:5432/edr"),
 		JWTSecret:   env("AEGIS_JWT_SECRET", "dev-only-insecure-secret-change-me"),
 		IngestToken: env("AEGIS_INGEST_TOKEN", "dev-only-ingest-token"),
 		FrontendURL: env("AEGIS_FRONTEND_URL", "http://localhost:5173"),

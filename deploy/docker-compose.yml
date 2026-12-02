@@ -1,20 +1,27 @@
-name: aegis-edr
+# Aegis EDR - local development stack (Postgres only; API + agent run natively)
+#
+#   docker compose up -d
+#
+# Database naming: everything is prefixed `edr` (container `edr-postgres`,
+# port 5432, user/password/database `edr`) so it can never collide with the
+# SIEM stack (`siem-postgres` on 5433) again.
+name: edr
 
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: aegis-postgres
+    container_name: edr-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: aegis
-      POSTGRES_PASSWORD: aegis
-      POSTGRES_DB: aegis
+      POSTGRES_USER: edr
+      POSTGRES_PASSWORD: edr
+      POSTGRES_DB: edr
     ports:
       - "5432:5432"
     volumes:
       - ./data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U aegis -d aegis"]
+      test: ["CMD-SHELL", "pg_isready -U edr -d edr"]
       interval: 5s
       timeout: 3s
       retries: 10
