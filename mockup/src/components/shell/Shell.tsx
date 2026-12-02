@@ -84,16 +84,19 @@ export function Shell() {
 
   return (
     <div className="app-backdrop flex h-screen items-center justify-center overflow-hidden p-4 lg:p-8">
-      {/* Floating app window: rounded, bordered, elevated off the backdrop. */}
-      <div className="relative flex h-full w-full max-h-[960px] max-w-[1560px] min-w-0 overflow-hidden rounded-2xl border border-border/70 bg-bg shadow-[0_30px_90px_-25px_rgba(0,0,0,0.85)]">
-        <Sidebar />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar />
-          <main className="flex-1 overflow-y-auto p-4 lg:p-5">
-            <div className={cn('mx-auto max-w-[1440px]')}>
-              <Outlet />
-            </div>
-          </main>
+      {/* Floating app window: device-style bezel frame (dark theme) around a
+          rounded screen, elevated off the textured backdrop. */}
+      <div className="app-frame relative h-full max-h-[960px] w-full max-w-[1560px] min-w-0">
+        <div className="app-screen flex h-full w-full overflow-hidden bg-bg">
+          <Sidebar />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <Topbar />
+            <main className="flex-1 overflow-y-auto p-4 lg:p-5">
+              <div className={cn('mx-auto max-w-[1440px]')}>
+                <Outlet />
+              </div>
+            </main>
+          </div>
         </div>
       </div>
       <GlobalSearch />
