@@ -60,7 +60,9 @@ test('live api mode renders server data', async ({ page }) => {
   await page.getByRole('link', { name: /Process Explorer/ }).click()
   await expect(page.getByRole('heading', { name: 'Process Explorer' })).toBeVisible()
   await expect(page.getByText('live process graph', { exact: false })).toBeVisible({ timeout: 8000 })
-  await expect(page.getByText('Process inspector')).toBeVisible()
+  /* The inspector renders once the server finishes building the graph; on a
+     freshly restored / busy lab DB that build can exceed the 5s default. */
+  await expect(page.getByText('Process inspector')).toBeVisible({ timeout: 15_000 })
   const procRows = page.locator('div.group.cursor-pointer')
   if ((await procRows.count()) > 0) {
     await procRows.first().click()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -519,10 +520,10 @@ func placeholderGraphNode(key string, p map[string]any) *GraphNode {
 
 // fillPlaceholderNames resolves imageless pid-keyed nodes (usually exited
 // parents materialised from a child's edge) against process_create history
-// outside the graph window. The SQL filters to events that mention one of the
-// missing PIDs in decimal or hex form, so the scan stays cheap even with large
-// histories; the payload fields are then interpreted with the same helpers the
-// graph builder uses.
+// outside the graph window. Each missing PID gets three correlated index
+// seeks (own name via Pid, creator name via NewProcessId / ProcessId) and the
+// newest candidate wins; payloads are then interpreted with the same helpers
+// the graph builder uses.
 func (s *Store) fillPlaceholderNames(ctx context.Context, endpointID string, nodes map[string]*GraphNode) {
 	missing := map[string]bool{} // decimal PID -> present
 	for key, n := range nodes {
@@ -537,40 +538,78 @@ func (s *Store) fillPlaceholderNames(ctx context.Context, endpointID string, nod
 		return
 	}
 	dec := make([]string, 0, len(missing))
-	hexv := make([]string, 0, 2*len(missing))
+	hexv := make([]string, 0, len(missing))
 	for pid := range missing {
 		dec = append(dec, pid)
 		if v, err := strconv.ParseUint(pid, 10, 32); err == nil {
-			h := strconv.FormatUint(v, 16)
-			hexv = append(hexv, "0x"+h, "0X"+h)
+			hexv = append(hexv, "0x"+strconv.FormatUint(v, 16)) // lower() makes case irrelevant
+		} else {
+			hexv = append(hexv, "") // keep the unnest pairing aligned
 		}
 	}
 
-	rows, err := s.Pool.Query(ctx, `SELECT payload FROM events
-		WHERE endpoint_id = $1 AND type = 'process_create'
-		AND (payload->>'Pid' = ANY($2)
-		  OR lower(payload->>'NewProcessId') = ANY($3)
-		  OR lower(payload->>'ProcessId') = ANY($3))
-		ORDER BY ts DESC LIMIT 2000`, endpointID, dec, hexv)
+	// Three bounded arms (one per PID field) instead of one OR: each arm is an
+	// ordered index-only scan over its covering expression index that stops at
+	// its own LIMIT. The OR form materialised every matching row into a bitmap
+	// before the LIMIT applied — one busy creator PID in the placeholder set
+	// meant thousands of random heap reads and a multi-second graph request.
+	// One correlated index seek per (PID, field) instead of a set-membership
+	// scan: a placeholder PID that names a hot creator (e.g. the service
+	// host) matches tens of thousands of child events, so ANY()-form scans
+	// read every one of them to extract a single name. Each arm below walks
+	// its expression index straight to the newest match for exactly one PID —
+	// O(1) per seek, no bitmap, no sort over the matches.
+	rows, err := s.Pool.Query(ctx, `SELECT w.pid, s.ts, s.payload
+		FROM (SELECT unnest($2::text[]) AS pid, unnest($3::text[]) AS hex) w
+		CROSS JOIN LATERAL (
+			(SELECT to_char(e.ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ts, e.payload
+			   FROM events e
+			   WHERE e.endpoint_id = $1 AND e.type = 'process_create' AND e.payload->>'Pid' = w.pid
+			   ORDER BY e.ts DESC LIMIT 1)
+			UNION ALL
+			(SELECT to_char(e.ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), e.payload
+			   FROM events e
+			   WHERE e.endpoint_id = $1 AND e.type = 'process_create' AND lower(e.payload->>'NewProcessId') = w.hex
+			   ORDER BY e.ts DESC LIMIT 1)
+			UNION ALL
+			(SELECT to_char(e.ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), e.payload
+			   FROM events e
+			   WHERE e.endpoint_id = $1 AND e.type = 'process_create' AND lower(e.payload->>'ProcessId') = w.hex
+			   ORDER BY e.ts DESC LIMIT 1)
+		) s`, endpointID, dec, hexv)
 	if err != nil {
 		return // enrichment is best effort — the graph stays as-is
 	}
 	defer rows.Close()
 
-	payloads := make([]map[string]any, 0, 32)
+	type cand struct {
+		ts  string // fixed-width UTC format, sorts chronologically
+		raw []byte
+	}
+	cands := make([]cand, 0, len(missing))
 	for rows.Next() {
+		var pid, ts string
 		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&pid, &ts, &raw); err != nil {
 			return
 		}
-		var p map[string]any
-		if err := json.Unmarshal(raw, &p); err != nil {
+		if ts == "" || raw == nil {
 			continue
 		}
-		payloads = append(payloads, p)
+		cands = append(cands, cand{ts: ts, raw: raw})
 	}
 	if rows.Err() != nil {
 		return
+	}
+	sort.Slice(cands, func(i, j int) bool { return cands[i].ts > cands[j].ts })
+
+	payloads := make([]map[string]any, 0, len(cands))
+	for _, c := range cands {
+		var p map[string]any
+		if err := json.Unmarshal(c.raw, &p); err != nil {
+			continue
+		}
+		payloads = append(payloads, p)
 	}
 	applyPlaceholderNames(nodes, payloads)
 }
