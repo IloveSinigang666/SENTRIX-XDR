@@ -251,11 +251,19 @@ export const liveApi = {
 
   responses: () => call<{ items: LiveResponseAction[] }>('/api/responses'),
 
-  proposeResponse: (kind: string, endpointId: string, title: string, detail: string) =>
+  proposeResponse: (kind: string, endpointId: string, title: string, detail: string, params?: Record<string, unknown>) =>
     call<{ id: string; status: string }>('/api/responses', {
       method: 'POST',
-      body: JSON.stringify({ kind, endpointId, title, detail }),
+      body: JSON.stringify({ kind, endpointId, title, detail, params: params ?? {} }),
     }),
+
+  quarantine: () => call<{ items: LiveQuarantineItem[]; total: number }>('/api/quarantine'),
+
+  restoreQuarantine: (id: string) =>
+    call<{ status: string; path: string }>(`/api/quarantine/${id}/restore`, { method: 'POST' }),
+
+  discardQuarantine: (id: string) =>
+    call<{ deleted: string }>(`/api/quarantine/${id}/delete`, { method: 'POST' }),
 
   respond: (id: string, decision: 'approve' | 'reject') =>
     call<{ decision: string }>(`/api/responses/${id}`, { method: 'PATCH', body: JSON.stringify({ decision }) }),
@@ -296,13 +304,26 @@ export type LiveResponseAction = {
   hostname: string
   title: string
   detail: string
-  status: 'pending' | 'approved' | 'executing' | 'completed' | 'rejected'
+  status: 'pending' | 'approved' | 'executing' | 'completed' | 'rejected' | 'failed'
   steps: string[]
   stepIdx: number
+  params?: { pid?: number; image?: string; createdAt?: string; path?: string; sha256?: string; username?: string }
+  error?: string
   proposedBy: string
   decidedBy?: string
   decidedAt?: string
   createdAt: string
+}
+
+export type LiveQuarantineItem = {
+  id: string
+  originalPath: string
+  sha256: string
+  size: number
+  vaultPath: string
+  createdAt: string
+  createdBy: string
+  restoredAt?: string | null
 }
 
 export type EnrichResult = {

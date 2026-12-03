@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -54,7 +55,13 @@ func (s *Server) handleListResponses(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleProposeResponse(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Kind, EndpointID, Title, Detail string }
+	var in struct {
+		Kind       string          `json:"kind"`
+		EndpointID string          `json:"endpointId"`
+		Title      string          `json:"title"`
+		Detail     string          `json:"detail"`
+		Params     json.RawMessage `json:"params"`
+	}
 	if err := decode(r, &in); err != nil || in.Kind == "" || in.EndpointID == "" {
 		writeErr(w, http.StatusBadRequest, "kind and endpointId are required")
 		return
@@ -64,7 +71,7 @@ func (s *Server) handleProposeResponse(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = in.Kind + " — " + in.EndpointID
 	}
-	id, err := respond.Propose(r.Context(), s.store, in.Kind, in.EndpointID, title, in.Detail, u.Email)
+	id, err := respond.Propose(r.Context(), s.store, in.Kind, in.EndpointID, title, in.Detail, in.Params, u.Email)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -82,7 +89,7 @@ func (s *Server) handleDecideResponse(w http.ResponseWriter, r *http.Request) {
 	u, _ := UserFromCtx(r.Context())
 	var err error
 	if in.Decision == "approve" {
-		err = respond.Approve(r.Context(), s.store, r.PathValue("id"), u.Email)
+		err = respond.Approve(r.Context(), s.store, r.PathValue("id"), u.Email, s.Executor)
 	} else if in.Decision == "reject" {
 		err = respond.Reject(r.Context(), s.store, r.PathValue("id"), u.Email)
 	} else {
@@ -98,7 +105,13 @@ func (s *Server) handleDecideResponse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLiftIsolation(w http.ResponseWriter, r *http.Request) {
-	if err := respond.LiftIsolation(r.Context(), s.store, r.PathValue("id")); err != nil {
+	var err error
+	if s.LiftHook != nil {
+		err = s.LiftHook(r.Context(), r.PathValue("id"))
+	} else {
+		err = respond.LiftIsolation(r.Context(), s.store, r.PathValue("id"))
+	}
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "lift failed")
 		return
 	}

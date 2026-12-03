@@ -26,6 +26,13 @@ execFileSync('go', ['build', '-trimpath', '-o', out, './cmd/aegis-service'], {
   stdio: 'inherit',
   env: { ...process.env, CGO_ENABLED: '0' },
 })
+const helper = join(resources, 'aegis-action.exe')
+execFileSync('go', ['build', '-trimpath', '-ldflags', '-H=windowsgui', '-o', helper, './cmd/aegis-action'], {
+  cwd: service,
+  stdio: 'inherit',
+  env: { ...process.env, CGO_ENABLED: '0' },
+})
 
 if (!existsSync(out)) throw new Error('aegis-service.exe was not produced')
-console.log(`[desktop] ready: ${out}`)
+if (!existsSync(helper)) throw new Error('aegis-action.exe was not produced')
+console.log(`[desktop] ready: ${out} + ${helper}`)

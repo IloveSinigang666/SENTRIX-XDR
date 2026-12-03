@@ -6,6 +6,7 @@ package api
 // aegis/internal/store.Store satisfies it; so does the service's store.
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"aegis/internal/store"
@@ -73,12 +74,14 @@ type Store interface {
 
 	// response actions (read side + engine persistence)
 	ListResponseActions(ctx context.Context, status string) ([]store.ResponseAction, error)
-	InsertResponseAction(ctx context.Context, kind, endpointID, title, detail, stepsJSON, by string) (string, error)
+	InsertResponseAction(ctx context.Context, kind, endpointID, title, detail, stepsJSON, paramsJSON, by string) (string, error)
 	StartResponseAction(ctx context.Context, id, by string) error
 	RejectResponseAction(ctx context.Context, id, by string) error
 	ResponseActionState(ctx context.Context, id string) (kind string, total, stepIdx int, err error)
+	ResponseActionParams(ctx context.Context, id string) (json.RawMessage, error)
 	BumpResponseStep(ctx context.Context, id string) error
 	CompleteResponseAction(ctx context.Context, id string) (kind, endpointID string, err error)
+	FailResponseAction(ctx context.Context, id, reason string) error
 	SetEndpointIsolated(ctx context.Context, endpointID string, isolated bool) error
 	LiftIsolation(ctx context.Context, endpointID string) error
 

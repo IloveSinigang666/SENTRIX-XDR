@@ -18,16 +18,18 @@ import (
 /* ---------------- response actions ---------------- */
 
 type ResponseAction struct {
-	ID         string  `json:"id"`
-	Kind       string  `json:"kind"`
-	EndpointID string  `json:"endpointId"`
-	Hostname   string  `json:"hostname"`
-	Title      string  `json:"title"`
-	Detail     string  `json:"detail"`
-	Status     string  `json:"status"`
-	Steps      []string `json:"steps"`
-	StepIdx    int     `json:"stepIdx"`
-	ProposedBy string  `json:"proposedBy"`
+	ID         string          `json:"id"`
+	Kind       string          `json:"kind"`
+	EndpointID string          `json:"endpointId"`
+	Hostname   string          `json:"hostname"`
+	Title      string          `json:"title"`
+	Detail     string          `json:"detail"`
+	Status     string          `json:"status"`
+	Steps      []string        `json:"steps"`
+	StepIdx    int             `json:"stepIdx"`
+	Params     json.RawMessage `json:"params,omitempty"` // kind-specific targets (pid, path, username…)
+	Error      string          `json:"error,omitempty"`  // real-execution failure reason
+	ProposedBy string          `json:"proposedBy"`
 	DecidedBy  *string `json:"decidedBy,omitempty"`
 	DecidedAt  *string `json:"decidedAt,omitempty"`
 	CreatedAt  string  `json:"createdAt"`
@@ -41,7 +43,8 @@ func (s *Store) ListResponseActions(ctx context.Context, status string) ([]Respo
 		where += " AND ra.status = $1"
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT ra.id, ra.kind, ra.endpoint_id, ep.hostname, ra.title,
-		ra.detail, ra.status, ra.steps, ra.step_idx, ra.proposed_by, ra.decided_by, ra.decided_at::text, ra.created_at::text
+		ra.detail, ra.status, ra.steps, ra.step_idx, COALESCE(ra.params::text, '{}'), COALESCE(ra.error, ''),
+		ra.proposed_by, ra.decided_by, ra.decided_at::text, ra.created_at::text
 		FROM response_actions ra JOIN endpoints ep ON ep.id = ra.endpoint_id `+where+
 		` ORDER BY (CASE ra.status WHEN 'pending' THEN 0 WHEN 'executing' THEN 1 ELSE 2 END), ra.created_at DESC LIMIT 100`, args...)
 	if err != nil {
@@ -53,7 +56,8 @@ func (s *Store) ListResponseActions(ctx context.Context, status string) ([]Respo
 		var ra ResponseAction
 		var steps []byte
 		if err := rows.Scan(&ra.ID, &ra.Kind, &ra.EndpointID, &ra.Hostname, &ra.Title, &ra.Detail,
-			&ra.Status, &steps, &ra.StepIdx, &ra.ProposedBy, &ra.DecidedBy, &ra.DecidedAt, &ra.CreatedAt); err != nil {
+			&ra.Status, &steps, &ra.StepIdx, &ra.Params, &ra.Error,
+			&ra.ProposedBy, &ra.DecidedBy, &ra.DecidedAt, &ra.CreatedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(steps, &ra.Steps)

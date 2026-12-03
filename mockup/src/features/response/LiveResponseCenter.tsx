@@ -4,12 +4,13 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Check, ChevronRight, Clock, ShieldCheck, ShieldOff, ThumbsDown, ThumbsUp, Wrench } from 'lucide-react'
+import { Check, ChevronRight, Clock, Lock, ShieldCheck, ShieldOff, ThumbsDown, ThumbsUp, Wrench } from 'lucide-react'
 import { liveApi } from '../../lib/liveApi'
 import { useUi } from '../../stores/ui'
 import { can } from '../../lib/rbac'
 import { ago } from '../../lib/time'
 import { cn } from '../../lib/cn'
+import { IS_DESKTOP } from '../../lib/desktop'
 import {
   Button, Drawer, EmptyState, Field, GenericPill, inputCls, KV, Modal, Mono, PageHead, Progress,
   SectionTitle, Select, StatCard,
@@ -18,10 +19,10 @@ import {
 const KINDS = ['isolate', 'quarantine', 'killproc', 'disableacct'] as const
 
 const KIND_META: Record<string, { label: string; desc: string }> = {
-  isolate: { label: 'Network isolation', desc: 'Blocks endpoint traffic — real: flips the isolated flag in the inventory.' },
-  quarantine: { label: 'File quarantine', desc: 'Contains a suspicious artefact — staged step list.' },
-  killproc: { label: 'Terminate process', desc: 'Kills a process by PID — staged step list.' },
-  disableacct: { label: 'Disable account', desc: 'Disables a directory account — staged step list.' },
+  isolate: { label: 'Network isolation', desc: 'Blocks endpoint traffic — real: Windows Firewall rules, 4h auto-revert.' },
+  quarantine: { label: 'File quarantine', desc: 'Encrypts the file into the Aegis vault (AES-GCM) and removes it from disk.' },
+  killproc: { label: 'Terminate process', desc: 'Kills a process after verifying its image path and creation time.' },
+  disableacct: { label: 'Disable local account', desc: 'Disables a local account via NetUserSetInfo with admin guards.' },
 }
 
 export function LiveResponseCenter() {
@@ -36,6 +37,13 @@ export function LiveResponseCenter() {
   const [detail, setDetail] = useState('')
   const [epId, setEpId] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
+  /* kind-specific targets (Phase 5: real execution needs them) */
+  const [pPid, setPPid] = useState('')
+  const [pImage, setPImage] = useState('')
+  const [pCreatedAt, setPCreatedAt] = useState('')
+  const [pPath, setPPath] = useState('')
+  const [pSha, setPSha] = useState('')
+  const [pUser, setPUser] = useState('')
   /* Destructive actions always confirm: the modal restates the target and
      impact before the approval is sent. */
   const [confirmId, setConfirmId] = useState<string | null>(null)
@@ -58,8 +66,38 @@ export function LiveResponseCenter() {
   const confirmTarget = items.find((r) => r.id === confirmId) ?? null
   const pending = items.filter((r) => r.status === 'pending')
   const executing = items.filter((r) => r.status === 'executing')
-  const history = items.filter((r) => r.status === 'completed' || r.status === 'rejected')
+  const history = items.filter((r) => r.status === 'completed' || r.status === 'rejected' || r.status === 'failed')
   const isolatedEps = (eps?.items ?? []).filter((e) => e.isolated)
+
+  /* quarantine vault (desktop: real AES-GCM vault on disk) */
+  const { data: vault, refetch: refetchVault } = useQuery({
+    queryKey: ['quarantine'],
+    queryFn: liveApi.quarantine,
+    refetchInterval: 8000,
+    retry: 1,
+    enabled: IS_DESKTOP,
+  })
+  const vaultItems = vault?.items ?? []
+
+  const restoreItem = async (id: string) => {
+    try {
+      const out = await liveApi.restoreQuarantine(id)
+      pushToast('ok', 'Restored', out.path)
+      await Promise.all([refetchVault(), refetch()])
+    } catch (e) {
+      pushToast('err', 'Restore failed', e instanceof Error ? e.message : 'unknown error')
+    }
+  }
+
+  const discardItem = async (id: string) => {
+    try {
+      await liveApi.discardQuarantine(id)
+      pushToast('ok', 'Vault entry deleted', 'The only copy was destroyed')
+      await Promise.all([refetchVault(), refetch()])
+    } catch (e) {
+      pushToast('err', 'Delete failed', e instanceof Error ? e.message : 'unknown error')
+    }
+  }
 
   const decide = async (id: string, decision: 'approve' | 'reject') => {
     try {
@@ -72,12 +110,37 @@ export function LiveResponseCenter() {
   }
 
   const propose = async () => {
+    const params: Record<string, unknown> = {}
+    if (kind === 'killproc') {
+      const pid = Number(pPid.trim())
+      if (!Number.isFinite(pid) || pid <= 0) {
+        pushToast('err', 'Invalid PID', 'Terminate process needs the PID shown in Process Explorer')
+        return
+      }
+      params.pid = pid
+      params.image = pImage.trim()
+      params.createdAt = pCreatedAt.trim()
+    } else if (kind === 'quarantine') {
+      if (!pPath.trim()) {
+        pushToast('err', 'File path required', 'Quarantine needs the absolute path of the file')
+        return
+      }
+      params.path = pPath.trim()
+      params.sha256 = pSha.trim()
+    } else if (kind === 'disableacct') {
+      if (!pUser.trim()) {
+        pushToast('err', 'Username required', 'Account disable needs the local account name')
+        return
+      }
+      params.username = pUser.trim()
+    }
     try {
-      await liveApi.proposeResponse(kind, epId, title.trim(), detail.trim())
-      pushToast('ok', 'Proposal submitted', 'Awaiting a second responder (approval gate)')
+      await liveApi.proposeResponse(kind, epId, title.trim(), detail.trim(), params)
+      pushToast('ok', 'Proposal submitted', 'Awaiting approval — execution is real and audited')
       setProposeOpen(false)
       setTitle('')
       setDetail('')
+      setPPid(''); setPImage(''); setPCreatedAt(''); setPPath(''); setPSha(''); setPUser('')
       await refetch()
     } catch (e) {
       pushToast('err', 'Proposal failed', e instanceof Error ? e.message : 'unknown error')
@@ -188,14 +251,14 @@ export function LiveResponseCenter() {
                 </thead>
                 <tbody>
                   {history.map((p) => (
-                    <tr key={p.id} onClick={() => setOpenId(p.id)} className="cursor-pointer border-b border-border/60 last:border-0 hover:bg-panel-2">
+                    <tr key={p.id} onClick={() => setOpenId(p.id)} className="cursor-pointer border-b border-border/60 last:border-0 hover:bg-panel-2" title={p.error || undefined}>
                       <td className="px-2.5 py-1.5">
                         <div className="text-[11.5px] font-semibold">{p.title}</div>
                         <Mono className="text-[9.5px] text-fg-subtle">{p.id.slice(0, 8)}…</Mono>
                       </td>
                       <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{KIND_META[p.kind]?.label ?? p.kind}</td>
                       <td className="px-2.5 py-1.5 font-mono text-[10.5px] text-fg-muted">{p.hostname}</td>
-                      <td className="px-2.5 py-1.5"><GenericPill className={p.status === 'completed' ? 'pill-resolved' : 'pill-fp'}>{p.status}</GenericPill></td>
+                      <td className="px-2.5 py-1.5"><GenericPill className={p.status === 'completed' ? 'pill-resolved' : p.status === 'failed' ? 'pill-fp !text-err' : 'pill-fp'}>{p.status}</GenericPill></td>
                       <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{p.decidedBy ?? '—'}</td>
                       <td className="px-2.5 py-1.5 font-mono text-[10px] text-fg-subtle">{p.decidedAt ? ago(new Date(p.decidedAt).getTime()) : '—'}</td>
                     </tr>
@@ -213,7 +276,7 @@ export function LiveResponseCenter() {
           <div className="rounded-xl border border-border bg-panel">
             <div className="border-b border-border px-3.5 py-2.5 text-[12.5px] font-bold">Currently isolated</div>
             <div className="p-3">
-              {isolatedEps.length === 0 && <EmptyState title="No endpoints isolated" sub="Approve an isolate proposal to flip the flag." icon={<ShieldCheck size={18} />} />}
+              {isolatedEps.length === 0 && <EmptyState title="No endpoints isolated" sub="Approve an isolate proposal to contain this device." icon={<ShieldCheck size={18} />} />}
               {isolatedEps.map((e) => (
                 <div key={e.id} className="mb-2 rounded-lg border border-err/40 bg-err/5 p-2.5 last:mb-0">
                   <div className="flex items-center gap-2">
@@ -227,6 +290,39 @@ export function LiveResponseCenter() {
               ))}
             </div>
           </div>
+
+          {IS_DESKTOP && (
+            <div className="mt-3 rounded-xl border border-border bg-panel">
+              <div className="border-b border-border px-3.5 py-2.5 text-[12.5px] font-bold">Quarantine vault <span className="ml-1.5 rounded-full bg-panel-2 px-2 py-0.5 text-[10px] text-fg-subtle">{vaultItems.length}</span></div>
+              <div className="p-3">
+                {vaultItems.length === 0 && <EmptyState title="Vault empty" sub="Approved quarantine actions move files here, encrypted (AES-256-GCM)." icon={<Lock size={16} />} />}
+                <div className="space-y-2">
+                  {vaultItems.map((q) => (
+                    <div key={q.id} className="rounded-lg border border-border bg-bg p-2.5">
+                      <div className="flex items-center gap-2">
+                        <Lock size={12} className="flex-none text-accent" />
+                        <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-fg" title={q.originalPath}>{q.originalPath}</span>
+                        <GenericPill className={q.restoredAt ? 'pill-resolved' : 'pill-contained'}>{q.restoredAt ? 'restored' : 'vaulted'}</GenericPill>
+                      </div>
+                      <div className="mt-1 flex items-center gap-2 text-[9.5px] text-fg-subtle">
+                        <Mono>{q.sha256.slice(0, 16)}…</Mono>
+                        <span>· {q.size.toLocaleString()} bytes</span>
+                        <span>· {ago(new Date(q.createdAt).getTime())}</span>
+                        <span className="ml-auto flex flex-none gap-1">
+                          {!q.restoredAt && (
+                            <>
+                              <Button size="sm" variant="ghost" className="!px-1.5 !py-0.5 !text-[10px]" onClick={() => void restoreItem(q.id)}>Restore</Button>
+                              <Button size="sm" variant="ghost" className="!px-1.5 !py-0.5 !text-[10px] !text-err hover:!bg-err/10" onClick={() => void discardItem(q.id)}>Delete</Button>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="mt-3 rounded-xl border border-border bg-panel p-3.5">
             <SectionTitle>How this works</SectionTitle>
@@ -377,13 +473,47 @@ export function LiveResponseCenter() {
           </Field>
         </div>
         <Field label="Title">
-          <input className={inputCls} placeholder="e.g. Isolate WS-LAB-01" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input className={inputCls} placeholder="e.g. Isolate this device" value={title} onChange={(e) => setTitle(e.target.value)} />
         </Field>
+
+        {/* kind-specific targets */}
+        {kind === 'killproc' && (
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="PID" hint="From Process Explorer">
+              <input className={inputCls} placeholder="e.g. 4242" value={pPid} onChange={(e) => setPPid(e.target.value)} />
+            </Field>
+            <Field label="Image path (verified)">
+              <input className={inputCls} placeholder="C:\...\evil.exe" value={pImage} onChange={(e) => setPImage(e.target.value)} />
+            </Field>
+            <Field label="Started at (ISO, verified)" hint="From the process node payload">
+              <input className={inputCls} placeholder="2026-12-03T09:15:00Z" value={pCreatedAt} onChange={(e) => setPCreatedAt(e.target.value)} />
+            </Field>
+          </div>
+        )}
+        {kind === 'quarantine' && (
+          <div className="space-y-2">
+            <Field label="File path (absolute)">
+              <input className={inputCls} placeholder="C:\Users\me\Downloads\tool.exe" value={pPath} onChange={(e) => setPPath(e.target.value)} />
+            </Field>
+            <Field label="SHA-256 (must match)" hint="Windows / Program Files paths are refused; the hash is verified before vaulting">
+              <input className={inputCls} placeholder="8c12c9f4…" value={pSha} onChange={(e) => setPSha(e.target.value)} />
+            </Field>
+          </div>
+        )}
+        {kind === 'disableacct' && (
+          <Field label="Local account name" hint="Built-ins (RID 500/501), your own account and the last enabled admin are refused">
+            <input className={inputCls} placeholder="e.g. throwaway" value={pUser} onChange={(e) => setPUser(e.target.value)} />
+          </Field>
+        )}
+
         <Field label="Scope / justification">
-          <textarea className="h-24 w-full resize-y rounded-lg border border-border bg-bg p-2.5 text-[12px] leading-relaxed text-fg outline-none focus:border-accent" value={detail} onChange={(e) => setDetail(e.target.value)} />
+          <textarea className="h-20 w-full resize-y rounded-lg border border-border bg-bg p-2.5 text-[12px] leading-relaxed text-fg outline-none focus:border-accent" value={detail} onChange={(e) => setDetail(e.target.value)} />
         </Field>
-        <div className="rounded-lg border border-dashed border-border p-2.5 text-[10px] text-fg-subtle">
-          Starts in <b>pending</b>. Execution runs as a staged step list on the server; approval sets the isolated flag for isolate actions.
+        <div className={cn('rounded-lg border p-2.5 text-[10px] leading-snug',
+          IS_DESKTOP ? 'border-warn/50 bg-warn/5 text-fg-muted' : 'border-border text-fg-subtle')}>
+          {IS_DESKTOP
+            ? <>Starts in <b>pending</b>. Approval executes <b>real</b> actions on this device (firewall, process, vault, account) — every step is audited. Isolation reverts automatically after 4 hours.</>
+            : <>Starts in <b>pending</b>. Execution runs as a staged step list on the server; approval sets the isolated flag for isolate actions.</>}
         </div>
       </Modal>
     </div>

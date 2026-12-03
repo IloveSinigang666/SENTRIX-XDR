@@ -168,7 +168,7 @@ func TestResponseActionLifecycle(t *testing.T) {
 	_, ep, _ := db.EnsureLocalIdentity(ctx, HostInfo{Hostname: "test-pc"})
 
 	steps := `["step one","step two"]`
-	id, err := db.InsertResponseAction(ctx, "isolate", ep.ID, "Isolate host", "test", steps, "tester")
+	id, err := db.InsertResponseAction(ctx, "isolate", ep.ID, "Isolate host", "test", steps, `{}`, "tester")
 	if err != nil {
 		t.Fatalf("insert: %v", err)
 	}

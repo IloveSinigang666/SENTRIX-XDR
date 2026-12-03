@@ -1,7 +1,8 @@
 // aegis-service is the local control plane for the Aegis EDR Windows app.
 // It owns the SQLite store, collects real Windows telemetry through the
-// shared agent loop, and serves the full dashboard API over a named pipe —
-// it never opens a TCP socket.
+// shared agent loop, evaluates detections, executes approved response
+// actions and serves the dashboard API over a named pipe — it never opens
+// a TCP socket.
 package main
 
 import (
@@ -23,6 +24,7 @@ import (
 	"aegis/internal/api"
 	"aegis/internal/config"
 	"aegis/internal/detect"
+	"aegis/service/internal/actions"
 	"aegis/service/internal/bridge"
 	"aegis/service/internal/collector"
 	apisvc "aegis/service/internal/api"
@@ -40,6 +42,7 @@ func main() {
 	retentionDays := flag.Int("retention-days", 14, "delete events older than this many days (0 disables)")
 	retentionGB := flag.Int("retention-gb", 2, "database size cap in GiB (0 disables)")
 	interval := flag.Duration("interval", 15*time.Second, "telemetry collection interval")
+	helperPath := flag.String("helper", "", "path to aegis-action.exe (default: same directory)")
 	flag.Parse()
 
 	path := *dbPath
@@ -50,6 +53,7 @@ func main() {
 		}
 		path = filepath.Join(base, "AegisEDR", "aegis.db")
 	}
+	vaultDir := filepath.Join(filepath.Dir(path), "vault")
 
 	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
 	log.SetPrefix("aegis-service: ")
@@ -93,6 +97,19 @@ func main() {
 		log.Fatalf("generate ingest token: %v", err)
 	}
 
+	/* response engine: real actions, direct when elevated (installed
+	   service = LocalSystem), via the UAC helper when console/unelevated */
+	helperExe := *helperPath
+	if helperExe == "" {
+		exe, err := os.Executable()
+		if err == nil {
+			helperExe = filepath.Join(filepath.Dir(exe), "aegis-action.exe")
+		} else {
+			helperExe = filepath.Join(filepath.Dir(path), "aegis-action.exe")
+		}
+	}
+	engine := actions.NewEngine(db, helperExe, vaultDir)
+
 	cfg := config.Config{
 		Port:        "0", // no listener: HTTP is bridged onto the named pipe
 		DatabaseURL: db.Path(),
@@ -101,13 +118,21 @@ func main() {
 		FrontendURL: "tauri://localhost",
 	}
 	server := api.New(cfg, db)
+	server.Executor = engine
+	server.LiftHook = engine.LiftIsolation
 
-	// The desktop route surface: the lab router plus /api/collector/status.
+	// The desktop route surface: the lab router plus this-device endpoints.
 	local := &apisvc.Local{
 		Lab:     server.Routes(),
 		DB:      db,
 		Started: time.Now(),
 		Version: version,
+		RestoreItem: func(ctx context.Context, item store.QuarantineItem) error {
+			return engine.Restore(ctx, item.VaultPath, item.OriginalPath)
+		},
+		DiscardItem: func(ctx context.Context, item store.QuarantineItem) error {
+			return engine.Discard(ctx, item.VaultPath)
+		},
 	}
 
 	// Every pipe request carries a just-minted JWT for the local user, so the
@@ -134,15 +159,15 @@ func main() {
 
 	/* detection engine: evaluates rules + IOCs every 10s, and immediately
 	   after each collector ingest */
-	engine := detect.New(db)
-	engine.Start(ctx, 10*time.Second)
+	detector := detect.New(db)
+	detector.Start(ctx, 10*time.Second)
 
 	/* telemetry collection (real Windows Event Log + proc/net snapshots) */
 	if *noCollect {
 		log.Printf("telemetry collection disabled (-no-collect)")
 	} else {
 		col := collector.New(db, endpoint, facts, *interval)
-		col.AfterIngest = engine.Poke
+		col.AfterIngest = detector.Poke
 		local.Collector = col
 		go func() {
 			if err := col.Start(ctx); err != nil {
@@ -151,6 +176,15 @@ func main() {
 		}()
 		log.Printf("telemetry collection running (interval %s)", *interval)
 	}
+
+	/* isolation auto-revert: expired containment windows lift on start and
+	   every minute thereafter (the locked 4h cap) */
+	if reverted, err := engine.RevertIfExpired(ctx, endpoint.ID); err != nil {
+		log.Printf("isolation revert: %v (will retry)", err)
+	} else if reverted {
+		log.Printf("isolation window expired — firewall rules lifted")
+	}
+	go isolationWatch(ctx, engine, endpoint.ID)
 
 	/* retention: age prune every 10 min, size prune + checkpoint with it,
 	   weekly VACUUM to reclaim file space */
@@ -161,6 +195,24 @@ func main() {
 		log.Fatalf("pipe serve: %v", err)
 	}
 	log.Printf("stopped")
+}
+
+// isolationWatch lifts expired containment windows (4h auto-revert).
+func isolationWatch(ctx context.Context, engine *actions.Engine, endpointID string) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if ok, err := engine.RevertIfExpired(ctx, endpointID); err != nil {
+				log.Printf("isolation watch: %v", err)
+			} else if ok {
+				log.Printf("isolation window expired — firewall rules lifted")
+			}
+		}
+	}
 }
 
 // retentionLoop enforces the locked limits (14 days / 2 GB by default).

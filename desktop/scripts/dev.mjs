@@ -18,6 +18,11 @@ execFileSync('go', ['build', '-o', exe, './cmd/aegis-service'], {
   cwd: service,
   stdio: 'inherit',
 })
+// the elevated response helper must sit next to the service binary
+execFileSync('go', ['build', '-o', join(service, 'bin', 'aegis-action.exe'), './cmd/aegis-action'], {
+  cwd: service,
+  stdio: 'inherit',
+})
 
 const svc = spawn(exe, ['-console', '-db', devDb], { stdio: 'inherit' })
 

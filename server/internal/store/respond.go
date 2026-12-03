@@ -6,15 +6,16 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 )
 
-func (s *Store) InsertResponseAction(ctx context.Context, kind, endpointID, title, detail, stepsJSON, by string) (string, error) {
+func (s *Store) InsertResponseAction(ctx context.Context, kind, endpointID, title, detail, stepsJSON, paramsJSON, by string) (string, error) {
 	var id string
 	err := s.Pool.QueryRow(ctx, `INSERT INTO response_actions
-		(kind, endpoint_id, title, detail, status, steps, proposed_by)
-		VALUES ($1, $2, $3, $4, 'pending', $5, $6) RETURNING id`,
-		kind, endpointID, title, detail, stepsJSON, by).Scan(&id)
+		(kind, endpoint_id, title, detail, status, steps, params, proposed_by)
+		VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7) RETURNING id`,
+		kind, endpointID, title, detail, stepsJSON, paramsJSON, by).Scan(&id)
 	return id, err
 }
 
@@ -66,6 +67,22 @@ func (s *Store) CompleteResponseAction(ctx context.Context, id string) (kind, en
 	return kind, endpointID, err
 }
 
+func (s *Store) ResponseActionParams(ctx context.Context, id string) (json.RawMessage, error) {
+	var raw []byte
+	err := s.Pool.QueryRow(ctx, `SELECT COALESCE(params, '{}') FROM response_actions WHERE id = $1`, id).Scan(&raw)
+	if err != nil {
+		return json.RawMessage(`{}`), err
+	}
+	return json.RawMessage(raw), nil
+}
+
+// FailResponseAction records a real-execution failure with its reason.
+func (s *Store) FailResponseAction(ctx context.Context, id, reason string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE response_actions
+		SET status = 'failed', error = $2, updated_at = now() WHERE id = $1`, id, reason)
+	return err
+}
+
 func (s *Store) SetEndpointIsolated(ctx context.Context, endpointID string, isolated bool) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE endpoints SET isolated = $2 WHERE id = $1`, endpointID, isolated)
 	return err
@@ -83,12 +100,14 @@ var _ respondStore = (*Store)(nil)
 // respondStore mirrors respond.Store without importing it (avoids a cycle;
 // the real assertion lives in the respond package's test).
 type respondStore interface {
-	InsertResponseAction(ctx context.Context, kind, endpointID, title, detail, stepsJSON, by string) (string, error)
+	InsertResponseAction(ctx context.Context, kind, endpointID, title, detail, stepsJSON, paramsJSON, by string) (string, error)
 	StartResponseAction(ctx context.Context, id, by string) error
 	RejectResponseAction(ctx context.Context, id, by string) error
 	ResponseActionState(ctx context.Context, id string) (kind string, total, stepIdx int, err error)
+	ResponseActionParams(ctx context.Context, id string) (json.RawMessage, error)
 	BumpResponseStep(ctx context.Context, id string) error
 	CompleteResponseAction(ctx context.Context, id string) (kind, endpointID string, err error)
+	FailResponseAction(ctx context.Context, id, reason string) error
 	SetEndpointIsolated(ctx context.Context, endpointID string, isolated bool) error
 	LiftIsolation(ctx context.Context, endpointID string) error
 }

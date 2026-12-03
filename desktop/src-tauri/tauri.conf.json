@@ -39,7 +39,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["resources/aegis-service.exe"],
+    "resources": ["resources/aegis-service.exe", "resources/aegis-action.exe"],
     "windows": {
       "nsis": {
         "installMode": "perMachine"

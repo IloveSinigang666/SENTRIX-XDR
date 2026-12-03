@@ -30,7 +30,8 @@ func (s *DB) ListResponseActions(ctx context.Context, status string) ([]Response
 		where += " AND ra.status = ?"
 	}
 	rows, err := s.sql.QueryContext(ctx, `SELECT ra.id, ra.kind, ra.endpoint_id, ep.hostname, ra.title,
-		ra.detail, ra.status, ra.steps, ra.step_idx, ra.proposed_by, ra.decided_by, ra.decided_at, ra.created_at
+		ra.detail, ra.status, ra.steps, ra.step_idx, CAST(COALESCE(ra.params, '{}') AS BLOB), COALESCE(ra.error, ''),
+		ra.proposed_by, ra.decided_by, ra.decided_at, ra.created_at
 		FROM response_actions ra JOIN endpoints ep ON ep.id = ra.endpoint_id `+where+
 		` ORDER BY (CASE ra.status WHEN 'pending' THEN 0 WHEN 'executing' THEN 1 ELSE 2 END), ra.created_at DESC LIMIT 100`, args...)
 	if err != nil {
@@ -42,7 +43,8 @@ func (s *DB) ListResponseActions(ctx context.Context, status string) ([]Response
 		var ra ResponseAction
 		var steps string
 		if err := rows.Scan(&ra.ID, &ra.Kind, &ra.EndpointID, &ra.Hostname, &ra.Title, &ra.Detail,
-			&ra.Status, &steps, &ra.StepIdx, &ra.ProposedBy, &ra.DecidedBy, &ra.DecidedAt, &ra.CreatedAt); err != nil {
+			&ra.Status, &steps, &ra.StepIdx, &ra.Params, &ra.Error,
+			&ra.ProposedBy, &ra.DecidedBy, &ra.DecidedAt, &ra.CreatedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(steps), &ra.Steps)
@@ -54,12 +56,15 @@ func (s *DB) ListResponseActions(ctx context.Context, status string) ([]Response
 	return out, rows.Err()
 }
 
-func (s *DB) InsertResponseAction(ctx context.Context, kind, endpointID, title, detail, stepsJSON, by string) (string, error) {
+func (s *DB) InsertResponseAction(ctx context.Context, kind, endpointID, title, detail, stepsJSON, paramsJSON, by string) (string, error) {
 	id := uuid.NewString()
+	if paramsJSON == "" {
+		paramsJSON = "{}"
+	}
 	_, err := s.sql.ExecContext(ctx, `INSERT INTO response_actions
-		(id, kind, endpoint_id, title, detail, status, steps, proposed_by, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
-		id, kind, endpointID, title, detail, stepsJSON, by, Now(), Now())
+		(id, kind, endpoint_id, title, detail, status, steps, params, proposed_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
+		id, kind, endpointID, title, detail, stepsJSON, paramsJSON, by, Now(), Now())
 	if err != nil {
 		return "", err
 	}
@@ -119,6 +124,25 @@ func (s *DB) CompleteResponseAction(ctx context.Context, id string) (kind, endpo
 	err = s.sql.QueryRowContext(ctx, `SELECT kind, endpoint_id FROM response_actions WHERE id = ?`, id).
 		Scan(&kind, &endpointID)
 	return kind, endpointID, err
+}
+
+func (s *DB) FailResponseAction(ctx context.Context, id, reason string) error {
+	_, err := s.sql.ExecContext(ctx,
+		`UPDATE response_actions SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`,
+		reason, Now(), id)
+	return err
+}
+
+func (s *DB) ResponseActionParams(ctx context.Context, id string) (json.RawMessage, error) {
+	var raw string
+	err := s.sql.QueryRowContext(ctx, `SELECT COALESCE(params, '{}') FROM response_actions WHERE id = ?`, id).Scan(&raw)
+	if err != nil {
+		return json.RawMessage(`{}`), err
+	}
+	if raw == "" {
+		raw = "{}"
+	}
+	return json.RawMessage(raw), nil
 }
 
 func (s *DB) SetEndpointIsolated(ctx context.Context, endpointID string, isolated bool) error {
