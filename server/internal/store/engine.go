@@ -160,13 +160,19 @@ func (s *Store) RecentEventsByTypes(ctx context.Context, types []string, since t
 	return out, rows.Err()
 }
 
-// HasOpenDetection reports whether an open detection for (rule, endpoint)
-// already exists — the behavioral detectors' dedup guard.
-func (s *Store) HasOpenDetection(ctx context.Context, ruleID, endpointID string) (bool, error) {
+// HasOpenDetection reports whether an open detection already exists for the
+// (rule, endpoint) pair — subject-scoped when a subject is given.
+func (s *Store) HasOpenDetection(ctx context.Context, ruleID, endpointID, subject string) (bool, error) {
+	q := `SELECT 1 FROM detections
+		WHERE rule_id = $1 AND endpoint_id = $2 AND status IN ('new','in_progress')`
+	args := []any{ruleID, endpointID}
+	if subject != "" {
+		q += ` AND subject = $3`
+		args = append(args, subject)
+	}
+	q += ` LIMIT 1`
 	var one int
-	err := s.Pool.QueryRow(ctx, `SELECT 1 FROM detections
-		WHERE rule_id = $1 AND endpoint_id = $2 AND status IN ('new','in_progress') LIMIT 1`,
-		ruleID, endpointID).Scan(&one)
+	err := s.Pool.QueryRow(ctx, q, args...).Scan(&one)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -197,9 +203,9 @@ func (s *Store) DetectionDetailByID(ctx context.Context, id string) (detect.Dete
 func (s *Store) InsertDetection(ctx context.Context, d detect.DetectionInsert) (string, error) {
 	var id string
 	err := s.Pool.QueryRow(ctx, `INSERT INTO detections
-		(rule_id, endpoint_id, sev, confidence, title, description, evidence, mitre)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		d.RuleID, d.EndpointID, d.Sev, d.Confidence, d.Title, d.Description, d.Evidence, d.Mitre).Scan(&id)
+		(rule_id, endpoint_id, subject, sev, confidence, title, description, evidence, mitre)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+		d.RuleID, d.EndpointID, d.Subject, d.Sev, d.Confidence, d.Title, d.Description, d.Evidence, d.Mitre).Scan(&id)
 	return id, err
 }
 

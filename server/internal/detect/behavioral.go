@@ -193,7 +193,7 @@ func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit) er
 		if fired[dedupKey] {
 			continue
 		}
-		has, err := e.st.HasOpenDetection(ctx, BuiltinUnsignedNet, c.EndpointID)
+		has, err := e.st.HasOpenDetection(ctx, BuiltinUnsignedNet, c.EndpointID, pid)
 		if err != nil {
 			return err
 		}
@@ -211,6 +211,7 @@ func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit) er
 		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
 			RuleID:      strPtr(BuiltinUnsignedNet),
 			EndpointID:  c.EndpointID,
+			Subject:     pid,
 			Sev:         meta.sev,
 			Confidence:  85,
 			Title:       meta.title,
@@ -244,10 +245,11 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit) error {
 		if path == "" || !inUserWritablePath(path) {
 			continue
 		}
+		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
 		if fired[p.EndpointID] {
 			continue
 		}
-		has, err := e.st.HasOpenDetection(ctx, BuiltinUserPathExec, p.EndpointID)
+		has, err := e.st.HasOpenDetection(ctx, BuiltinUserPathExec, p.EndpointID, pid)
 		if err != nil {
 			return err
 		}
@@ -255,7 +257,6 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit) error {
 			fired[p.EndpointID] = true
 			continue
 		}
-		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
 		evidence, _ := json.Marshal(map[string]any{
 			"process":    map[string]any{"pid": pid, "image": path, "user": strField(m, "User", "SubjectUserName")},
 			"observedAt": p.TS.UTC().Format(time.RFC3339),
@@ -263,6 +264,7 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit) error {
 		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
 			RuleID:      strPtr(BuiltinUserPathExec),
 			EndpointID:  p.EndpointID,
+			Subject:     pid,
 			Sev:         meta.sev,
 			Confidence:  70,
 			Title:       meta.title,
@@ -306,10 +308,12 @@ func (e *Engine) detCmdline(ctx context.Context, procs []EventHit) error {
 		if matched == "" {
 			continue
 		}
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
 		if fired[p.EndpointID] {
 			continue
 		}
-		has, err := e.st.HasOpenDetection(ctx, BuiltinSuspCmdline, p.EndpointID)
+		has, err := e.st.HasOpenDetection(ctx, BuiltinSuspCmdline, p.EndpointID, image)
 		if err != nil {
 			return err
 		}
@@ -317,8 +321,6 @@ func (e *Engine) detCmdline(ctx context.Context, procs []EventHit) error {
 			fired[p.EndpointID] = true
 			continue
 		}
-		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
-		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
 		evidence, _ := json.Marshal(map[string]any{
 			"process":    map[string]any{"pid": pid, "image": image, "commandLine": cmd},
 			"pattern":    matched,
@@ -327,6 +329,7 @@ func (e *Engine) detCmdline(ctx context.Context, procs []EventHit) error {
 		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
 			RuleID:      strPtr(BuiltinSuspCmdline),
 			EndpointID:  p.EndpointID,
+			Subject:     image,
 			Sev:         meta.sev,
 			Confidence:  80,
 			Title:       meta.title,

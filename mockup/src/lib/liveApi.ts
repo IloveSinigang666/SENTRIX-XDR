@@ -159,6 +159,11 @@ export const liveApi = {
       body: JSON.stringify(scope),
     }),
 
+  purgeFindings: () =>
+    call<{ cleared: { detections: number; incidents: number }; note: string }>('/api/data/purge-findings', {
+      method: 'POST',
+    }),
+
   enrollmentCodes: () => call<{ items: LiveEnrollmentCode[] }>('/api/enrollment/codes'),
 
   revokeEnrollment: (code: string) =>

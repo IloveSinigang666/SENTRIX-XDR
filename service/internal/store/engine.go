@@ -199,13 +199,20 @@ func (s *DB) RecentEventsByTypes(ctx context.Context, types []string, since time
 	return out, rows.Err()
 }
 
-// HasOpenDetection reports whether an open detection for (rule, endpoint)
-// already exists — the behavioral detectors' dedup guard.
-func (s *DB) HasOpenDetection(ctx context.Context, ruleID, endpointID string) (bool, error) {
+// HasOpenDetection reports whether an open detection already exists for the
+// (rule, endpoint) pair — subject-scoped when a subject is given, so a NEW
+// instance (new pid) still opens a new detection while an older one is open.
+func (s *DB) HasOpenDetection(ctx context.Context, ruleID, endpointID, subject string) (bool, error) {
+	q := `SELECT 1 FROM detections
+		WHERE rule_id = ? AND endpoint_id = ? AND status IN ('new','in_progress')`
+	args := []any{ruleID, endpointID}
+	if subject != "" {
+		q += ` AND subject = ?`
+		args = append(args, subject)
+	}
+	q += ` LIMIT 1`
 	var one int
-	err := s.sql.QueryRowContext(ctx, `SELECT 1 FROM detections
-		WHERE rule_id = ? AND endpoint_id = ? AND status IN ('new','in_progress') LIMIT 1`,
-		ruleID, endpointID).Scan(&one)
+	err := s.sql.QueryRowContext(ctx, q, args...).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -213,6 +220,22 @@ func (s *DB) HasOpenDetection(ctx context.Context, ruleID, endpointID string) (b
 		return false, err
 	}
 	return true, nil
+}
+
+// PurgeFindings clears all detections and incidents (admin data reset).
+// Events, rules, settings and the audit ledger are untouched.
+func (s *DB) PurgeFindings(ctx context.Context) (detections, incidents int64, err error) {
+	res, err := s.sql.ExecContext(ctx, `DELETE FROM detections`)
+	if err != nil {
+		return 0, 0, err
+	}
+	detections, _ = res.RowsAffected()
+	res2, err := s.sql.ExecContext(ctx, `DELETE FROM incidents`)
+	if err != nil {
+		return detections, 0, err
+	}
+	incidents, _ = res2.RowsAffected()
+	return detections, incidents, nil
 }
 
 // DetectionDetailByID adapts the full Detection DTO to the lean view the
@@ -244,9 +267,9 @@ func (s *DB) InsertDetection(ctx context.Context, d detect.DetectionInsert) (str
 		ruleArg = *d.RuleID
 	}
 	_, err := s.sql.ExecContext(ctx, `INSERT INTO detections
-		(id, rule_id, endpoint_id, sev, confidence, title, description, evidence, mitre, ts, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, ruleArg, d.EndpointID, d.Sev, d.Confidence, d.Title, d.Description, string(d.Evidence), d.Mitre, now, now)
+		(id, rule_id, endpoint_id, subject, sev, confidence, title, description, evidence, mitre, ts, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, ruleArg, d.EndpointID, d.Subject, d.Sev, d.Confidence, d.Title, d.Description, string(d.Evidence), d.Mitre, now, now)
 	if err != nil {
 		return "", err
 	}

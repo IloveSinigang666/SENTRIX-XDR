@@ -110,6 +110,7 @@ type ThresholdQuery struct {
 type DetectionInsert struct {
 	RuleID      *string // nil for IOC matches
 	EndpointID  string
+	Subject     string // instance scope for dedup (e.g. the pid); "" = endpoint-wide
 	Sev         string
 	Confidence  int
 	Title       string
@@ -126,7 +127,7 @@ type EngineStore interface {
 	ThresholdBursts(ctx context.Context, q ThresholdQuery) ([]EndpointCount, error)
 	IocNetHits(ctx context.Context, watermark time.Time) ([]IocHit, error)
 	RecentEventsByTypes(ctx context.Context, types []string, since time.Time, limit int) ([]EventHit, error)
-	HasOpenDetection(ctx context.Context, ruleID, endpointID string) (bool, error)
+	HasOpenDetection(ctx context.Context, ruleID, endpointID, subject string) (bool, error)
 	DetectionDetailByID(ctx context.Context, id string) (DetectionDetail, error)
 	InsertDetection(ctx context.Context, d DetectionInsert) (string, error)
 	BumpRuleHits(ctx context.Context, ruleID string) error

@@ -11,6 +11,8 @@ import (
 
 // The reverse-shell acceptance test: an unsigned exe phones home to an
 // attacker IP -> critical detection (and, with a second signal, an incident).
+// A NEW attack instance (new pid) opens a NEW detection even while the first
+// is open — dedup is per process instance, not per endpoint.
 func TestBehavioralUnsignedNet(t *testing.T) {
 	db := openTest(t)
 	ctx := context.Background()
@@ -80,6 +82,58 @@ func TestBehavioralUnsignedNet(t *testing.T) {
 	}
 	if _, total, _ := db.ListDetections(ctx, "", "critical", "", 10, 0); total != 1 {
 		t.Fatalf("detection duplicated on re-evaluation: %d", total)
+	}
+
+	// a NEW attack instance (new pid) opens a NEW detection even while the
+	// first is still open — every attack attempt streams to SOAR/webhooks
+	now2 := time.Now().UTC()
+	proc2, _ := json.Marshal(map[string]any{
+		"Pid": "9100", "Image": `C:\Users\rene\Downloads\svc2.exe`,
+		"User": "RENE", "Signed": false, "source": "process_snapshot", "snapshot": "true",
+	})
+	conn2, _ := json.Marshal(map[string]any{
+		"Pid": "9100", "DestinationIp": "10.66.66.10", "DestinationPort": "4445",
+	})
+	if _, err := db.CreateEvents(ctx, []EventIn{
+		{EndpointID: ep.ID, Type: "process_create", TS: &now2, Label: "svc2.exe", Payload: proc2},
+		{EndpointID: ep.ID, Type: "net_connect", TS: &now2, Label: "svc2.exe -> 10.66.66.10:4445", Payload: conn2},
+	}, false); err != nil {
+		t.Fatalf("ingest 2: %v", err)
+	}
+	if err := engine.RunOnce(ctx); err != nil {
+		t.Fatalf("third run: %v", err)
+	}
+	if _, total, _ := db.ListDetections(ctx, "", "critical", "", 10, 0); total != 2 {
+		t.Fatalf("new instance must open a new detection: got %d", total)
+	}
+}
+
+func TestPurgeFindings(t *testing.T) {
+	db := openTest(t)
+	ctx := context.Background()
+	_, ep, _ := db.EnsureLocalIdentity(ctx, HostInfo{Hostname: "test-pc"})
+
+	// seed a detection + an incident directly
+	if _, err := db.SQL().ExecContext(ctx, `INSERT INTO detections
+		(id, endpoint_id, sev, status, title, evidence, ts, updated_at)
+		VALUES ('d-x', ?, 'high', 'new', 't', '[]', ?, ?)`, ep.ID, Now(), Now()); err != nil {
+		t.Fatalf("seed det: %v", err)
+	}
+	if _, err := db.SQL().ExecContext(ctx, `INSERT INTO incidents
+		(id, title, sev, status, endpoint_ids, detection_ids, summary, timeline, notes, opened_at, updated_at)
+		VALUES ('i-x', 't', 'high', 'open', '[]', '[]', '', '[]', '[]', ?, ?)`, Now(), Now()); err != nil {
+		t.Fatalf("seed inc: %v", err)
+	}
+
+	dets, incs, err := db.PurgeFindings(ctx)
+	if err != nil || dets != 1 || incs != 1 {
+		t.Fatalf("purge: dets=%d incs=%d err=%v", dets, incs, err)
+	}
+	if _, itotal, _ := db.ListDetections(ctx, "", "", "", 10, 0); itotal != 0 {
+		t.Fatalf("detections survived: %d", itotal)
+	}
+	if _, itotal, _ := db.ListIncidents(ctx, "", 10, 0); itotal != 0 {
+		t.Fatalf("incidents survived: %d", itotal)
 	}
 }
 

@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -56,6 +57,9 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case path == "/api/quarantine" && r.Method == http.MethodGet:
 		l.quarantineList(w, r)
+		return
+	case path == "/api/data/purge-findings" && r.Method == http.MethodPost:
+		l.purgeFindings(w, r)
 		return
 	case strings.HasSuffix(path, "/restore") && strings.HasPrefix(path, "/api/quarantine/") && r.Method == http.MethodPost:
 		l.quarantineRestore(w, r)
@@ -267,6 +271,22 @@ func (l *Local) webhookTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": code})
+}
+
+// purgeFindings clears detections + incidents (admin data reset). The audit
+// ledger records the reset so the hash chain stays intact.
+func (l *Local) purgeFindings(w http.ResponseWriter, r *http.Request) {
+	dets, incs, err := l.DB.PurgeFindings(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = l.DB.AppendAudit(r.Context(), "", "system", "DATA_RESET",
+		fmt.Sprintf("detections: %d, incidents: %d", dets, incs), "success", "127.0.0.1")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"cleared":    map[string]any{"detections": dets, "incidents": incs},
+		"note":       "events, rules, settings and the audit ledger were kept",
+	})
 }
 
 func (l *Local) quarantineList(w http.ResponseWriter, r *http.Request) {

@@ -348,6 +348,81 @@ function WebhooksCard() {
   )
 }
 
+/* Data management: reset testing state without losing the device identity,
+   rules, settings or the audit history (the reset itself is audit-logged). */
+function DataCard() {
+  const pushToast = useUi((s) => s.pushToast)
+  const [busy, setBusy] = useState<string | null>(null)
+
+  const clearEvents = async () => {
+    setBusy('events')
+    try {
+      const out = await liveApi.purgeEvents({})
+      pushToast('ok', 'Events cleared', `${out.deleted.toLocaleString()} event rows deleted (audit-logged)`)
+    } catch (e) {
+      pushToast('err', 'Clear failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const clearFindings = async () => {
+    setBusy('findings')
+    try {
+      const out = await liveApi.purgeFindings()
+      pushToast('ok', 'Detections & incidents cleared', `${out.cleared.detections} detections, ${out.cleared.incidents} incidents (audit-logged)`)
+    } catch (e) {
+      pushToast('err', 'Clear failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="mt-3 grid grid-cols-12 gap-3">
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-7">
+        <div className="text-[12.5px] font-bold">Data management</div>
+        <p className="mt-0.5 text-[11px] text-fg-subtle">
+          Reset testing state without losing the device identity, rules, TI keys
+          or this device's enrollment.
+        </p>
+        <div className="mt-3 space-y-2.5">
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-bg p-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-semibold">Clear events</div>
+              <div className="mt-0.5 text-[10.5px] text-fg-subtle">Deletes all collected telemetry rows. The process graph and Event Explorer start empty.</div>
+            </div>
+            <Button size="sm" variant="ghost" disabled={busy === 'events'} onClick={() => void clearEvents()}>
+              {busy === 'events' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear
+            </Button>
+          </div>
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-bg p-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-semibold">Clear detections &amp; incidents</div>
+              <div className="mt-0.5 text-[10.5px] text-fg-subtle">
+                Deletes all detections and incidents. Behavioral detectors will re-fire on the next tick if the triggering activity is still in the 30-minute window.
+              </div>
+            </div>
+            <Button size="sm" variant="ghost" className="!text-err hover:!bg-err/10" disabled={busy === 'findings'} onClick={() => void clearFindings()}>
+              {busy === 'findings' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-5">
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><ShieldCheck size={13} /> What is always kept</div>
+        <ul className="mt-2 space-y-1.5 text-[11px] text-fg-muted">
+          <li>• Device identity, enrollment and settings (incl. TI keys, webhooks)</li>
+          <li>• Detection rules and their enabled state</li>
+          <li>• The quarantine vault and its ledger</li>
+          <li>• The audit ledger — every clear action above is recorded in it</li>
+        </ul>
+      </div>
+    </div>
+  )
+}
+
 function loadPrefs(): NotifPrefs {
   try {
     const raw = localStorage.getItem('aegis-live-notifications')
@@ -388,6 +463,7 @@ export function LiveSettings() {
     { id: 'defaults', label: 'Detection defaults' },
     ...(IS_DESKTOP ? [{ id: 'intel', label: 'Threat Intel keys' }] : []),
     ...(IS_DESKTOP ? [{ id: 'integrations', label: 'Integrations' }] : []),
+    ...(IS_DESKTOP ? [{ id: 'data', label: 'Data' }] : []),
     { id: 'users', label: 'Users & RBAC', count: isAdmin ? users.length : undefined },
   ]
 
@@ -636,6 +712,8 @@ export function LiveSettings() {
       {tab === 'intel' && IS_DESKTOP && <IntelKeysCard />}
 
       {tab === 'integrations' && IS_DESKTOP && <WebhooksCard />}
+
+      {tab === 'data' && IS_DESKTOP && <DataCard />}
 
       {tab === 'users' && (
         <div className="mt-3 grid grid-cols-12 gap-3">
