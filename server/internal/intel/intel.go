@@ -130,7 +130,7 @@ func Enrich(ctx context.Context, localGet func(value string) (verdict string, co
 			if res.Type != "ip" {
 				continue
 			}
-			req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.abuseipdb.com/api/v2/check?ip="+value, nil)
+			req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.abuseipdb.com/api/v2/check?ipAddress="+value, nil)
 			req.Header.Set("Key", key)
 			req.Header.Set("Accept", "application/json")
 			if resp, err := client.Do(req); err == nil {
@@ -168,7 +168,7 @@ func Enrich(ctx context.Context, localGet func(value string) (verdict string, co
 			default:
 				continue
 			}
-			req, _ := http.NewRequestWithContext(ctx, "GET", "https://otx.alienvaultotx.com/api/v1/indicators/"+path, nil)
+			req, _ := http.NewRequestWithContext(ctx, "GET", "https://otx.alienvault.com/api/v1/indicators/"+path, nil)
 			req.Header.Set("X-OTX-API-KEY", key)
 			if resp, err := client.Do(req); err == nil {
 				defer resp.Body.Close()
@@ -239,7 +239,7 @@ func Enrich(ctx context.Context, localGet func(value string) (verdict string, co
 		case "threatfox":
 			payload := map[string]any{"query": "search_ioc", "search_term": value}
 			body, _ := json.Marshal(payload)
-			req, _ := http.NewRequestWithContext(ctx, "POST", "https://threatfox.abuse.ch/api/v1/", strings.NewReader(string(body)))
+			req, _ := http.NewRequestWithContext(ctx, "POST", "https://threatfox-api.abuse.ch/api/v1/", strings.NewReader(string(body)))
 			req.Header.Set("Auth-Key", key)
 			req.Header.Set("Content-Type", "application/json")
 			if resp, err := client.Do(req); err == nil {
@@ -306,12 +306,12 @@ func TestKey(ctx context.Context, kind, key string) error {
 	client := &http.Client{Timeout: 8 * time.Second}
 	switch kind {
 	case "abuseipdb":
-		req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.abuseipdb.com/api/v2/check?ip=1.1.1.1", nil)
+		req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.abuseipdb.com/api/v2/check?ipAddress=1.1.1.1", nil)
 		req.Header.Set("Key", key)
 		req.Header.Set("Accept", "application/json")
 		return checkHTTP(req, client)
 	case "otx":
-		req, _ := http.NewRequestWithContext(ctx, "GET", "https://otx.alienvaultotx.com/api/v1/indicators/IPv4/1.1.1.1/general", nil)
+		req, _ := http.NewRequestWithContext(ctx, "GET", "https://otx.alienvault.com/api/v1/indicators/IPv4/1.1.1.1/general", nil)
 		req.Header.Set("X-OTX-API-KEY", key)
 		return checkHTTP(req, client)
 	case "vt":
@@ -320,7 +320,7 @@ func TestKey(ctx context.Context, kind, key string) error {
 		return checkHTTP(req, client)
 	case "threatfox":
 		body, _ := json.Marshal(map[string]any{"query": "search_ioc", "search_term": "1.1.1.1"})
-		req, _ := http.NewRequestWithContext(ctx, "POST", "https://threatfox.abuse.ch/api/v1/", strings.NewReader(string(body)))
+		req, _ := http.NewRequestWithContext(ctx, "POST", "https://threatfox-api.abuse.ch/api/v1/", strings.NewReader(string(body)))
 		req.Header.Set("Auth-Key", key)
 		req.Header.Set("Content-Type", "application/json")
 		return checkHTTP(req, client)
@@ -339,10 +339,21 @@ func checkHTTP(req *http.Request, client *http.Client) error {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
 		return nil
 	case resp.StatusCode == 401 || resp.StatusCode == 403:
-		return fmt.Errorf("key rejected (HTTP %d)", resp.StatusCode)
+		return fmt.Errorf("key rejected (HTTP %d)%s", resp.StatusCode, bodyHint(resp))
 	case resp.StatusCode == 429:
-		return fmt.Errorf("key valid but rate-limited right now (HTTP 429)")
+		return fmt.Errorf("key valid but rate-limited right now (HTTP 429)%s", bodyHint(resp))
 	default:
-		return fmt.Errorf("unexpected HTTP %d", resp.StatusCode)
+		return fmt.Errorf("unexpected HTTP %d%s", resp.StatusCode, bodyHint(resp))
 	}
+}
+
+// bodyHint surfaces the provider's own error detail (bounded) so failures are
+// diagnosable from the UI — e.g. AbuseIPDB's "The ip address field is required."
+func bodyHint(resp *http.Response) string {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	t := strings.TrimSpace(string(body))
+	if t == "" {
+		return ""
+	}
+	return ": " + t
 }
