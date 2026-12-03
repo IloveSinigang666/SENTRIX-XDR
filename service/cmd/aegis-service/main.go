@@ -167,6 +167,7 @@ func runCore(ctx context.Context, opts coreOptions) error {
 	server.LiftHook = engine.LiftIsolation
 
 	// The desktop route surface: the lab router plus this-device endpoints.
+	var col *collector.Collector
 	local := &apisvc.Local{
 		Lab:     server.Routes(),
 		DB:      db,
@@ -216,9 +217,10 @@ func runCore(ctx context.Context, opts coreOptions) error {
 	if opts.noCollect {
 		log.Printf("telemetry collection disabled (-no-collect)")
 	} else {
-		col := collector.New(db, endpoint, facts, opts.interval)
+		col = collector.New(db, endpoint, facts, opts.interval)
 		col.AfterIngest = detector.Poke
 		local.Collector = col
+		local.LiveProcesses = col.LiveProcesses
 		go func() {
 			if err := col.Start(ctx); err != nil {
 				log.Printf("collector stopped with error: %v", err)

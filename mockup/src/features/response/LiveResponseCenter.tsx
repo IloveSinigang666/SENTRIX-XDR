@@ -63,29 +63,30 @@ export function LiveResponseCenter() {
     staleTime: 15_000,
   })
 
-  /* Live process picker for killproc: the graph carries the exact pid, image
-     path and start time the engine verifies against — no hand-typing. */
-  const { data: pickerGraph, isLoading: pickerLoading } = useQuery({
-    queryKey: ['live-process-graph-picker', epId],
-    queryFn: () => liveApi.processGraph(epId),
-    enabled: proposeOpen && kind === 'killproc' && !!epId,
-    staleTime: 10_000,
+  /* Live process picker for killproc: the REAL-TIME process table (not the
+     event-history graph) — only processes that exist right now can be picked,
+     and the engine re-verifies pid + image path + start time on execution. */
+  const { data: liveProcs, isLoading: pickerLoading } = useQuery({
+    queryKey: ['live-processes-picker'],
+    queryFn: liveApi.processesLive,
+    enabled: proposeOpen && kind === 'killproc',
+    refetchInterval: 10_000,
     retry: 1,
   })
   const procOptions = useMemo(
-    () => (pickerGraph?.nodes ?? [])
-      .filter((n) => n.count > 0 && n.pid && n.started)
+    () => (liveProcs?.items ?? [])
+      .filter((p) => p.image)
       .sort((a, b) => (a.image || '').localeCompare(b.image || '')),
-    [pickerGraph],
+    [liveProcs],
   )
 
   const pickProcess = (key: string) => {
     setPManual(false)
     setPPicked(key)
-    const n = procOptions.find((p) => p.id === key)
+    const n = procOptions.find((p) => String(p.pid) === key)
     if (n) {
-      setPPid(n.pid)
-      setPImage(n.path || n.image)
+      setPPid(String(n.pid))
+      setPImage(n.image)
       setPCreatedAt(n.started ?? '')
     }
   }
@@ -148,6 +149,11 @@ export function LiveResponseCenter() {
       }
       if (!pImage.trim() || !pCreatedAt.trim()) {
         pushToast('err', 'Missing verification data', 'Termination is verified against the image path and start time — pick the process from the live list or fill both manually.')
+        return
+      }
+      // propose-time pre-check: the PID must exist in the live table right now
+      if (liveProcs && !liveProcs.items.some((p) => p.pid === pid)) {
+        pushToast('err', 'Process already exited', `${pImage.trim()} (pid ${pid}) is not running anymore — re-pick it from the live list.`)
         return
       }
       params.pid = pid
@@ -519,7 +525,7 @@ export function LiveResponseCenter() {
         {/* kind-specific targets */}
         {kind === 'killproc' && (
           <div className="space-y-2">
-            <Field label="Running process" hint="From the live process graph — pid, image path and start time are filled in for you (the engine verifies all three)">
+            <Field label="Running process" hint="Live process table — pid, image path and start time are filled in for you (the engine verifies all three at execution)">
               {pickerLoading ? (
                 <div className="flex h-9 items-center rounded-lg border border-border bg-bg px-3 text-[11px] text-fg-subtle">Loading live processes…</div>
               ) : (
@@ -528,8 +534,8 @@ export function LiveResponseCenter() {
                   value={pPicked}
                   onChange={pickProcess}
                   options={[
-                    { value: '', label: '— select a process —' },
-                    ...procOptions.map((n) => ({ value: n.id, label: `${n.image || 'unknown'} — pid ${n.pid}` })),
+                    { value: '', label: '— select a running process —' },
+                    ...procOptions.map((n) => ({ value: String(n.pid), label: `${n.image} — pid ${n.pid}` })),
                   ]}
                   className="w-full"
                 />
@@ -537,7 +543,7 @@ export function LiveResponseCenter() {
             </Field>
             {procOptions.length === 0 && !pickerLoading && (
               <div className="rounded-lg border border-dashed border-border p-2.5 text-[10px] text-fg-subtle">
-                No live processes in the graph yet — open Process Explorer to confirm telemetry, or enter manually below.
+                Live process table unavailable — check the Collector page, or enter manually below.
               </div>
             )}
             {!pManual ? (

@@ -36,6 +36,39 @@ func New(db *store.DB, ep store.Endpoint, facts store.HostInfo, interval time.Du
 	return c
 }
 
+// LiveProcess is one row of the machine's real-time process table.
+type LiveProcess struct {
+	PID     uint32 `json:"pid"`
+	Image   string `json:"image"`
+	User    string `json:"user,omitempty"`
+	Started string `json:"started,omitempty"`
+	Hash    string `json:"hash,omitempty"`
+	Signed  *bool  `json:"signed,omitempty"`
+}
+
+// LiveProcesses returns the current process table — a real-time Toolhelp32
+// snapshot (not the event history), so response actions can only target
+// processes that exist right now.
+func (c *Collector) LiveProcesses(ctx context.Context) ([]LiveProcess, error) {
+	procs, err := agent.SnapshotProcesses()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LiveProcess, 0, len(procs))
+	for _, p := range procs {
+		lp := LiveProcess{PID: p.PID, Image: p.Image, User: p.User, Hash: p.Hash}
+		if !p.Started.IsZero() {
+			lp.Started = p.Started.UTC().Format(time.RFC3339Nano)
+		}
+		if p.Verified {
+			v := p.Signed
+			lp.Signed = &v
+		}
+		out = append(out, lp)
+	}
+	return out, nil
+}
+
 // Start runs the collection loop until ctx is cancelled. It returns after the
 // first cycle completes (or fails), so the caller learns the collector is
 // alive; the loop keeps running in the background.

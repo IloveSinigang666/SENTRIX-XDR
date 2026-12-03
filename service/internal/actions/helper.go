@@ -91,7 +91,7 @@ func (h *Helper) ensureHelper(ctx context.Context) (PipeConnAlias, error) {
 
 	// the helper appears once the user consents to UAC
 	wait := 2 * time.Second
-	deadline := time.Now().Add(120 * time.Second)
+	deadline := time.Now().Add(45 * time.Second)
 	for {
 		select {
 		case <-ctx.Done():
@@ -99,7 +99,7 @@ func (h *Helper) ensureHelper(ctx context.Context) (PipeConnAlias, error) {
 		default:
 		}
 		if time.Now().After(deadline) {
-			return nil, errors.New("timed out waiting for the elevated helper (UAC not confirmed?)")
+			return nil, errors.New("elevation prompt not confirmed — approve the UAC dialog (the action stays pending; approve and re-run), or reinstall so the service runs elevated")
 		}
 		conn, err := winio.DialPipe(AdminPipe, &wait)
 		if err == nil {

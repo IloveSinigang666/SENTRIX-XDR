@@ -199,10 +199,25 @@ export function LiveProcessExplorer() {
     enabled: !!activeId,
   })
 
+  /* Real-time process table: the graph is history, this is "running now". */
+  const { data: live } = useQuery({
+    queryKey: ['live-process-table'],
+    queryFn: liveApi.processesLive,
+    refetchInterval: 15_000,
+    retry: 1,
+    enabled: !!activeId,
+  })
+  const livePids = useMemo(() => {
+    const m = new Map<number, string>()
+    for (const p of live?.items ?? []) m.set(p.pid, p.image)
+    return m
+  }, [live])
+
   const roots = useMemo(() => (graph ? buildTree(graph) : []), [graph])
   const all = useMemo(() => flatten(roots), [roots])
   const byId = useMemo(() => new Map(all.map((n) => [n.id, n])), [all])
   const picked = pickedId ? byId.get(pickedId) ?? null : null
+  const runningNow = picked ? livePids.has(Number(picked.pid)) : false
 
   const needle = q.trim().toLowerCase()
   const processes = all.filter((n) => n.count > 0).length
@@ -234,6 +249,10 @@ export function LiveProcessExplorer() {
       pushToast('err', 'Missing process details', 'This node lacks pid / image path / start time — the engine verifies all three before terminating.')
       return
     }
+    if (livePids && !livePids.has(Number(picked.pid))) {
+      pushToast('err', 'Process already exited', `PID ${picked.pid} is not in the live process table anymore — re-pick it from the tree.`)
+      return
+    }
     setBusy(true)
     try {
       await liveApi.proposeResponse(
@@ -257,6 +276,10 @@ export function LiveProcessExplorer() {
     const path = picked.path || picked.image
     if (!path) {
       pushToast('err', 'No file path', 'This node has no image path to quarantine.')
+      return
+    }
+    if (livePids && !livePids.has(Number(picked.pid))) {
+      pushToast('err', 'Process already exited', `PID ${picked.pid} is not running anymore — the image file can only be quarantined while the process runs.`)
       return
     }
     setBusy(true)
@@ -380,6 +403,7 @@ export function LiveProcessExplorer() {
                   <div className="mt-3">
                     <KV
                       rows={[
+                        { k: 'Status', v: runningNow ? 'running now' : 'exited / not in live table' },
                         { k: 'Image path', v: picked.path || picked.image, mono: true },
                         { k: 'User', v: picked.user || 'not captured', mono: true },
                         { k: 'Started', v: startedLabel(picked.started) },
@@ -426,26 +450,26 @@ export function LiveProcessExplorer() {
                       size="sm"
                       variant="danger"
                       className="flex-1"
-                      disabled={!canRespond || busy}
+                      disabled={!canRespond || busy || !runningNow}
                       onClick={proposeTermination}
-                      title={canRespond ? 'Propose terminating this process (verified by pid + image + start time)' : 'Requires analyst role'}
+                      title={runningNow ? 'Propose terminating this process (verified by pid + image + start time)' : 'Process is not running anymore'}
                     >
                       <Wrench size={12} /> {busy ? 'Proposing…' : 'Terminate'}
                     </Button>
                     <Button
                       size="sm"
                       variant="ghost"
-                      disabled={!canRespond || busy || picked.count === 0}
+                      disabled={!canRespond || busy || !runningNow}
                       onClick={proposeQuarantine}
-                      title={canRespond ? 'Propose vaulting the image file (AES-GCM)' : 'Requires analyst role'}
+                      title={runningNow ? 'Propose vaulting the image file (AES-GCM)' : 'Process is not running anymore'}
                     >
                       <Lock size={12} /> Quarantine image
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => navigate(`/endpoints/${activeId}`)}>Host view</Button>
                   </div>
-                  {picked.count === 0 && (
+                  {!runningNow && (
                     <div className="mt-1.5 text-[10px] leading-snug text-fg-subtle">
-                      Exited parent — only live processes (pid + start time captured) can be terminated or quarantined.
+                      Exited or not in the live table — only processes running right now can be terminated or quarantined.
                     </div>
                   )}
                 </>

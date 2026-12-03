@@ -39,6 +39,10 @@ type Local struct {
 	// helper). Nil hooks degrade to ledger-only responses.
 	RestoreItem func(ctx context.Context, item store.QuarantineItem) error
 	DiscardItem func(ctx context.Context, item store.QuarantineItem) error
+
+	// LiveProcesses serves the machine's real-time process table (nil when
+	// collection is disabled).
+	LiveProcesses func(ctx context.Context) ([]collector.LiveProcess, error)
 }
 
 func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +50,9 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/api/collector/status" && r.Method == http.MethodGet:
 		l.collectorStatus(w, r)
+		return
+	case path == "/api/processes/live" && r.Method == http.MethodGet:
+		l.processesLive(w, r)
 		return
 	case path == "/api/quarantine" && r.Method == http.MethodGet:
 		l.quarantineList(w, r)
@@ -228,6 +235,23 @@ func (l *Local) collectorStatus(w http.ResponseWriter, r *http.Request) {
 		out.EventsPerMin = float64(recent) / 5
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (l *Local) processesLive(w http.ResponseWriter, r *http.Request) {
+	if l.LiveProcesses == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []any{}, "capturedAt": time.Now().UTC().Format(time.RFC3339), "note": "telemetry collection disabled"})
+		return
+	}
+	items, err := l.LiveProcesses(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":      items,
+		"total":      len(items),
+		"capturedAt": time.Now().UTC().Format(time.RFC3339),
+	})
 }
 
 func (l *Local) quarantineList(w http.ResponseWriter, r *http.Request) {

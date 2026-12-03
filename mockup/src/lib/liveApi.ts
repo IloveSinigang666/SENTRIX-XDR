@@ -294,6 +294,9 @@ export const liveApi = {
 
   collectorStatus: () => call<LiveCollectorStatus>('/api/collector/status'),
 
+  processesLive: () =>
+    call<{ items: LiveRunningProcess[]; total: number; capturedAt: string }>('/api/processes/live'),
+
   exportEventsCsv: () => apiText('/api/export/events.csv?limit=1000', getToken()),
   exportDetectionsCsv: () => apiText('/api/export/detections.csv', getToken()),
 }
@@ -346,6 +349,15 @@ export type LiveIntelKeyStatus = {
   keyed: boolean
   source?: 'dashboard' | 'env'
   preview?: string
+}
+
+export type LiveRunningProcess = {
+  pid: number
+  image: string
+  user?: string
+  started?: string
+  hash?: string
+  signed?: boolean
 }
 
 export type EnrichResult = {
