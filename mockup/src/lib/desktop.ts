@@ -10,15 +10,20 @@ export function isTauri(): boolean {
 let probe: Promise<boolean> | null = null
 
 /** Ask the Rust shell whether the local control-plane service answers on its
- *  named pipe. Cached; pass true to force a fresh probe. */
+ *  named pipe. Successes are cached (the service does not un-register);
+ *  failures are never cached, so polling loops see recovery immediately. */
 export function probeService(force = false): Promise<boolean> {
   if (!IS_DESKTOP || !isTauri()) return Promise.resolve(false)
-  if (probe && !force) return probe
+  if (force) probe = null
+  if (probe) return probe
   probe = (async () => {
     try {
       const { invoke } = await import('@tauri-apps/api/core')
-      return await invoke<boolean>('service_status')
+      const ok = await invoke<boolean>('service_status')
+      if (!ok) probe = null // allow the next call to re-probe
+      return ok
     } catch {
+      probe = null
       return false
     }
   })()

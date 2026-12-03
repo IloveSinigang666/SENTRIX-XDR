@@ -50,9 +50,10 @@ export function Shell() {
     if (!IS_DESKTOP) return
     let alive = true
     void (async () => {
-      // wait until the local service answers, then take the local identity
-      for (let i = 0; i < 40; i++) {
-        if (await import('../../lib/desktop').then((m) => m.probeService(i === 0))) {
+      // Fresh probe every round (failures are never cached), so the loop
+      // succeeds as soon as the service binds its pipe — typically <1s.
+      for (let i = 0; i < 60; i++) {
+        if (await import('../../lib/desktop').then((m) => m.probeService(true))) {
           if (!alive) return
           try {
             const u = await liveApi.me()
@@ -62,11 +63,11 @@ export function Shell() {
             setBoot('ready')
             return
           } catch {
-            setBoot('down')
+            if (alive) setBoot('down')
             return
           }
         }
-        await new Promise((r) => setTimeout(r, 250))
+        await new Promise((r) => setTimeout(r, 200))
       }
       if (alive) setBoot('down')
     })()

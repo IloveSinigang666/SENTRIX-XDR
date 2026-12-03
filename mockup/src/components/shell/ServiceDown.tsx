@@ -1,6 +1,7 @@
 /* First-run / repair screen: shown when the local control-plane service does
-   not answer on its named pipe. Offers retry plus the diagnostics the user
-   needs (service state, telemetry channels). */
+   not answer on its named pipe. Auto-retries while the service starts, signs
+   the user in the moment it is back, and offers manual retry plus
+   diagnostics (service state, telemetry channels). */
 import { useEffect, useState } from 'react'
 import {
   Loader2, Moon, RefreshCw, Server, Shield, TriangleAlert, Wrench,
@@ -24,7 +25,9 @@ export function ServiceDown() {
   const [up, setUp] = useState(false)
   const [info, setInfo] = useState<CollectorInfo>(null)
   const [attempt, setAttempt] = useState(0)
+  const [entering, setEntering] = useState(false)
 
+  // one probe round per attempt
   useEffect(() => {
     let alive = true
     setChecking(true)
@@ -48,6 +51,37 @@ export function ServiceDown() {
     }
   }, [attempt])
 
+  // auto-retry while down: the shell (or SCM) may be starting the service
+  useEffect(() => {
+    if (checking || up) return
+    const t = setInterval(() => setAttempt((a) => a + 1), 3000)
+    return () => clearInterval(t)
+  }, [checking, up])
+
+  // the moment the service answers, sign in — the Shell sees the session
+  // and renders the dashboard
+  useEffect(() => {
+    if (!up) return
+    let alive = true
+    setEntering(true)
+    void (async () => {
+      try {
+        const { liveApi } = await import('../../lib/liveApi')
+        const u = await liveApi.me()
+        if (!alive) return
+        useUi.getState().loginLive(u)
+      } catch {
+        if (alive) {
+          setEntering(false)
+          setAttempt((a) => a + 1)
+        }
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [up])
+
   return (
     <div className="login-backdrop grid min-h-full place-items-center px-4 py-10">
       <div className="relative w-full max-w-[560px] overflow-hidden rounded-[28px] border border-border bg-panel shadow-2xl">
@@ -68,20 +102,22 @@ export function ServiceDown() {
           <div className="mt-6 flex items-start gap-3">
             <span className={cn(
               'mt-0.5 flex h-10 w-10 flex-none items-center justify-center rounded-xl',
-              checking ? 'bg-accent-soft text-accent' : up ? 'bg-ok/15 text-ok' : 'bg-warn/15 text-warn',
+              checking || entering ? 'bg-accent-soft text-accent' : up ? 'bg-ok/15 text-ok' : 'bg-warn/15 text-warn',
             )}>
-              {checking ? <Loader2 size={18} className="animate-spin" /> : up ? <Server size={18} /> : <TriangleAlert size={18} />}
+              {checking || entering ? <Loader2 size={18} className="animate-spin" /> : up ? <Server size={18} /> : <TriangleAlert size={18} />}
             </span>
             <div>
               <h1 className="text-[19px] font-bold tracking-tight">
-                {checking ? 'Checking the local service…' : up ? 'Service is back' : 'Aegis service is not running'}
+                {checking ? 'Checking the local service…' : entering ? 'Signing you in…' : up ? 'Service is back' : 'Aegis service is not running'}
               </h1>
               <p className="mt-1 text-[12px] leading-relaxed text-fg-subtle">
                 {checking
                   ? 'Talking to the control plane over its named pipe…'
-                  : up
-                    ? 'Connecting you to your device now.'
-                    : 'The Aegis control plane answers on \\\\.\\pipe\\aegis-edr-control. It usually starts with Windows — try the button below first.'}
+                  : entering
+                    ? 'The service is answering — opening your dashboard.'
+                    : up
+                      ? 'Service detected. Connecting…'
+                      : 'The Aegis control plane answers on \\\\.\\pipe\\aegis-edr-control. It usually starts with Windows — we keep retrying automatically.'}
               </p>
             </div>
           </div>
@@ -118,6 +154,15 @@ export function ServiceDown() {
                 Everything runs on this PC — no account, no cloud, no network listener.
               </p>
             </>
+          )}
+
+          {!checking && up && !entering && (
+            <button
+              onClick={() => setAttempt((a) => a + 1)}
+              className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-full bg-accent text-[13px] font-bold text-accent-contrast shadow-md shadow-black/20 transition-all hover:brightness-110"
+            >
+              <RefreshCw size={14} /> Reconnect
+            </button>
           )}
 
           {info && up && (
