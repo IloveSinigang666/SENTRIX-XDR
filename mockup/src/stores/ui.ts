@@ -17,6 +17,30 @@ export interface Toast {
    the live Go API (Phase 1). Pages branch on `source` to pick a data source. */
 export type SessionUser = User & { source: 'demo' | 'live' }
 
+/* Desktop "Sample data" mode: renders the demo dataset while the live
+   session token stays saved, so switching back is instant (screenshots,
+   demos, support reproduction). */
+export type DataMode = 'live' | 'sample'
+
+const DATA_MODE_KEY = 'aegis-data-mode'
+
+export function currentDataMode(): DataMode {
+  try {
+    return localStorage.getItem(DATA_MODE_KEY) === 'sample' ? 'sample' : 'live'
+  } catch {
+    return 'live'
+  }
+}
+
+function setDataMode(m: DataMode) {
+  try {
+    if (m === 'sample') localStorage.setItem(DATA_MODE_KEY, 'sample')
+    else localStorage.removeItem(DATA_MODE_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
 interface UiState {
   theme: 'dark' | 'light'
   sidebarCollapsed: boolean
@@ -31,6 +55,8 @@ interface UiState {
   loginLive: (u: LiveUser) => void
   logout: () => void
   switchRole: (role: Role) => void
+  useSampleData: () => void
+  restoreLiveSession: () => Promise<void>
   pushToast: (kind: ToastKind, title: string, msg?: string) => void
   dismissToast: (id: string) => void
   pushNotification: (n: { sev: Notification['sev']; title: string; body: string; route: string }) => void
@@ -104,8 +130,30 @@ export const useUi = create<UiState>()((set, get) => ({
 
   logout: () => {
     if (get().session?.source === 'live') liveApi.logout()
+    setDataMode('live')
     set({ session: null })
     get().pushToast('info', 'Signed out', 'Session cleared')
+  },
+
+  /* Sample data mode (desktop): swap to the demo dataset without dropping the
+     live session token, so switching back re-resolves /api/me instantly. */
+  useSampleData: () => {
+    const cur = get().session
+    if (cur?.source === 'demo') return
+    setDataMode('sample')
+    const user = seedUsers.find((u) => u.id === 'U-01') ?? seedUsers[0]
+    set({ session: { ...user, source: 'demo' } })
+    get().pushToast('info', 'Sample data on', 'Showing the demo dataset · switch back in Settings')
+  },
+
+  restoreLiveSession: async () => {
+    setDataMode('live')
+    try {
+      const u = await liveApi.me()
+      get().loginLive(u)
+    } catch (e) {
+      get().pushToast('err', 'Live session unavailable', e instanceof Error ? e.message : 'service unreachable')
+    }
   },
 
   switchRole: (role) => {

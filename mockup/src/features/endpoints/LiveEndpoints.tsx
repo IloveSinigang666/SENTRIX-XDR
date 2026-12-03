@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Monitor, RefreshCw, Search, ShieldOff } from 'lucide-react'
 import { liveApi, type LiveEndpoint } from '../../lib/liveApi'
+import { IS_DESKTOP } from '../../lib/desktop'
 import { HEALTH_CLASS } from '../../mock/constants'
 import { ago } from '../../lib/time'
 import { cn } from '../../lib/cn'
@@ -35,10 +36,13 @@ export function LiveEndpoints() {
   return (
     <div>
       <PageHead
-        title="Endpoints"
+        title={IS_DESKTOP ? 'This Device' : 'Endpoints'}
         sub={
           <span className="flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-ok" /> live API inventory · enrolled via codes · heartbeats every tick
+            <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+            {IS_DESKTOP
+              ? 'this PC · collector telemetry live · heartbeat every 15s'
+              : 'live API inventory · enrolled via codes · heartbeats every tick'}
           </span>
         }
         actions={

@@ -6,6 +6,7 @@ import { Download, Pause, Play, Radio, Search, Star, Trash2, Wifi } from 'lucide
 import { liveApi } from '../../lib/liveApi'
 import { toCsv } from '../../lib/csv'
 import { download } from '../../lib/download'
+import { saveText, IS_DESKTOP } from '../../lib/desktop'
 import { ago } from '../../lib/time'
 import { can } from '../../lib/rbac'
 import { useUi } from '../../stores/ui'
@@ -110,14 +111,20 @@ export function LiveEvents() {
 
   const selected = items.find((e) => e.id === openId) ?? null
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
     const rows = items.map((e) => [
       e.ts, e.hostname, e.type, e.label.replace(/[\r\n]+/g, ' '),
       e.isSynthetic ? 'synthetic' : 'real', JSON.stringify(e.payload),
     ])
-    download(`aegis-events-${new Date().toISOString().slice(0, 10)}.csv`,
-      toCsv(['ts', 'hostname', 'type', 'label', 'origin', 'payload'], rows),
-      'text/csv;charset=utf-8')
+    const name = `aegis-events-${new Date().toISOString().slice(0, 10)}.csv`
+    const csv = toCsv(['ts', 'hostname', 'type', 'label', 'origin', 'payload'], rows)
+    if (IS_DESKTOP) {
+      // native save dialog through the Tauri shell
+      const path = await saveText(name, csv)
+      if (path) pushToast('ok', 'Events exported', path)
+      return
+    }
+    download(name, csv, 'text/csv;charset=utf-8')
   }
 
   const doPurge = async () => {
@@ -157,7 +164,7 @@ export function LiveEvents() {
             <Button size="sm" variant="ghost" onClick={() => void refetch()} disabled={isFetching}>
               {isFetching ? <Radio size={12} className="animate-pulse" /> : <Radio size={12} />} Live
             </Button>
-            <Button size="sm" variant="ghost" onClick={exportCsv} disabled={items.length === 0}>
+            <Button size="sm" variant="ghost" onClick={() => void exportCsv()} disabled={items.length === 0}>
               <Download size={12} /> Export page
             </Button>
             {canPurge && (

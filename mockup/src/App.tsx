@@ -15,6 +15,7 @@ import { ThreatIntel } from './features/intel/ThreatIntel'
 import { DetectionRules } from './features/rules/DetectionRules'
 import { ResponseCenter } from './features/response/ResponseCenter'
 import { AgentManagement } from './features/agents/AgentManagement'
+import { Collector } from './features/collector/Collector'
 import { Reports } from './features/reports/Reports'
 import { AuditLog } from './features/audit/AuditLog'
 import { SettingsPage } from './features/settings/Settings'
@@ -51,6 +52,7 @@ export default function App() {
             <Route path="rules" element={<DetectionRules />} />
             <Route path="response" element={<ResponseCenter />} />
             <Route path="agents" element={<AgentManagement />} />
+            <Route path="collector" element={<Collector />} />
             <Route path="reports" element={<Reports />} />
             <Route path="audit" element={<AuditLog />} />
             <Route path="settings" element={<SettingsPage />} />

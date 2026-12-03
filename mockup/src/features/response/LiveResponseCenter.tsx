@@ -36,6 +36,9 @@ export function LiveResponseCenter() {
   const [detail, setDetail] = useState('')
   const [epId, setEpId] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
+  /* Destructive actions always confirm: the modal restates the target and
+     impact before the approval is sent. */
+  const [confirmId, setConfirmId] = useState<string | null>(null)
 
   const { data: all, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['live-responses'],
@@ -52,6 +55,7 @@ export function LiveResponseCenter() {
 
   const items = all?.items ?? []
   const selected = items.find((r) => r.id === openId) ?? null
+  const confirmTarget = items.find((r) => r.id === confirmId) ?? null
   const pending = items.filter((r) => r.status === 'pending')
   const executing = items.filter((r) => r.status === 'executing')
   const history = items.filter((r) => r.status === 'completed' || r.status === 'rejected')
@@ -139,7 +143,7 @@ export function LiveResponseCenter() {
                     {p.detail && <p className="mt-2 text-[11px] leading-snug text-fg-muted">{p.detail}</p>}
                     <div className="mt-2 flex items-center gap-1.5">
                       <span className={cn('flex-1', !canRespond && 'pointer-events-none opacity-60')}>
-                        <Button size="sm" variant="primary" className="w-full" onClick={() => void decide(p.id, 'approve')}><ThumbsUp size={11} /> Approve &amp; execute</Button>
+                        <Button size="sm" variant="primary" className="w-full" onClick={() => setConfirmId(p.id)}><ThumbsUp size={11} /> Approve &amp; execute</Button>
                       </span>
                       <span className={cn(!canRespond && 'pointer-events-none opacity-60')}>
                         <Button size="sm" variant="danger" onClick={() => void decide(p.id, 'reject')}><ThumbsDown size={11} /></Button>
@@ -259,6 +263,46 @@ export function LiveResponseCenter() {
           </div>
         </div>
       </div>
+
+      {/* Approval confirmation — destructive actions always restate target + impact */}
+      <Modal
+        open={!!confirmTarget}
+        onClose={() => setConfirmId(null)}
+        title="Approve response action"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setConfirmId(null)}>Cancel</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (confirmTarget) void decide(confirmTarget.id, 'approve')
+                setConfirmId(null)
+              }}
+            >
+              <ThumbsUp size={11} /> Approve &amp; execute
+            </Button>
+          </div>
+        }
+      >
+        {confirmTarget && (
+          <div>
+            <div className="text-[13px] font-bold leading-snug">{confirmTarget.title}</div>
+            <div className="mt-0.5 text-[11px] text-fg-subtle">
+              {KIND_META[confirmTarget.kind]?.label ?? confirmTarget.kind} · {confirmTarget.hostname}
+            </div>
+            {confirmTarget.detail && (
+              <p className="mt-2 rounded-lg border border-border bg-bg p-2.5 text-[11px] leading-snug text-fg-muted">{confirmTarget.detail}</p>
+            )}
+            <div className="mt-3 rounded-lg border border-dashed border-warn/50 bg-warn/5 p-2.5 text-[10.5px] leading-snug text-fg-muted">
+              <b className="text-fg">Impact:</b> {KIND_META[confirmTarget.kind]?.desc ?? 'Response action on this endpoint.'}{' '}
+              The action is audited and {confirmTarget.kind === 'isolate' ? 'the endpoint shows as isolated until lifted' : 'runs as a staged step list'}.
+            </div>
+            <div className="mt-2 text-[10px] text-fg-subtle">
+              Proposed by {confirmTarget.proposedBy} · {ago(new Date(confirmTarget.createdAt).getTime())}
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* History / decision detail drawer */}
       <Drawer

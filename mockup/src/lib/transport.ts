@@ -41,3 +41,19 @@ export async function apiRequest(
   }
   return { status: res.status, body: parsed }
 }
+
+/** Fetch a raw (non-JSON) payload such as a CSV export. Desktop: the pipe
+ *  frame carries it as a JSON string; web: plain fetch text. */
+export async function apiText(path: string, token?: string | null): Promise<string> {
+  if (IS_DESKTOP && isTauri()) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const res = await invoke<ApiResult>('pipe_call', { method: 'GET', path, body: null })
+    if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`)
+    return typeof res.body === 'string' ? res.body : String(res.body ?? '')
+  }
+  const headers: Record<string, string> = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+  const res = await fetch(API_URL + path, { headers })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res.text()
+}

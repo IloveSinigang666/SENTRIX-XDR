@@ -6,10 +6,11 @@ import {
   Bell, Check, Moon, Palette, Plus, Save, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X,
 } from 'lucide-react'
 import { liveApi, type LiveUser } from '../../lib/liveApi'
-import { useUi } from '../../stores/ui'
+import { useUi, currentDataMode } from '../../stores/ui'
 import { can, roleLabel } from '../../lib/rbac'
 import { ago } from '../../lib/time'
 import { cn } from '../../lib/cn'
+import { IS_DESKTOP } from '../../lib/desktop'
 import {
   Button, EmptyState, Field, GenericPill, inputCls, KV, Modal, Mono, PageHead, Select,
   StatCard, Tabs, Toggle,
@@ -142,6 +143,33 @@ export function LiveSettings() {
             <div className="mt-4 rounded-lg border border-dashed border-ok/40 bg-ok/5 p-2.5 text-[10.5px] leading-snug text-fg-muted">
               This session is authenticated against the live users table. Role changes take effect on the next request because the API re-reads the user on every call.
             </div>
+
+            {IS_DESKTOP && (
+              <div className="mt-4 rounded-xl border border-border bg-bg p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-bold">Sample data</div>
+                    <div className="mt-0.5 text-[10.5px] leading-snug text-fg-subtle">
+                      Show the demo dataset for screenshots and tours. Your device keeps collecting in the
+                      background; switching back restores this device instantly.
+                    </div>
+                  </div>
+                  <Toggle
+                    checked={currentDataMode() === 'sample'}
+                    onChange={(on) => {
+                      if (on) useUi.getState().useSampleData()
+                      else void useUi.getState().restoreLiveSession()
+                    }}
+                  />
+                </div>
+                <div className={cn('mt-2.5 rounded-lg px-2.5 py-1.5 text-[10px] font-semibold',
+                  currentDataMode() === 'sample' ? 'bg-info/10 text-info' : 'bg-ok/10 text-ok')}>
+                  {currentDataMode() === 'sample'
+                    ? 'Viewing sample data — not your device'
+                    : 'Viewing this device (live)'}
+                </div>
+              </div>
+            )}
           </div>
           <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-6">
             <div className="text-[12.5px] font-bold">Role capabilities</div>

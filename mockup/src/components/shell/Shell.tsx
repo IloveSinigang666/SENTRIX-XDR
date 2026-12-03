@@ -1,8 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, Outlet } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
-import { useUi } from '../../stores/ui'
+import { useUi, currentDataMode } from '../../stores/ui'
 import { useData } from '../../stores/data'
 import { simulateTick } from '../../mock/api'
 import { liveApi, getToken, setToken } from '../../lib/liveApi'
@@ -10,6 +10,7 @@ import { IS_DESKTOP } from '../../lib/desktop'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { GlobalSearch } from './GlobalSearch'
+import { ServiceDown } from './ServiceDown'
 import { cn } from '../../lib/cn'
 
 const TOAST_ICON = {
@@ -41,13 +42,46 @@ function ToastHost() {
 export function Shell() {
   const session = useUi((s) => s.session)
   const setCmdk = useUi((s) => s.setCmdk)
+  /* Desktop boot: probe the local service and auto-session before rendering
+     anything, so a healthy install lands on the dashboard with no login. */
+  const [boot, setBoot] = useState<'restoring' | 'down' | 'ready'>(IS_DESKTOP ? 'restoring' : 'ready')
 
-  /* Restore a live session after a page reload: the web build uses the JWT in
-     localStorage, the desktop app asks the local service who it is. */
   useEffect(() => {
+    if (!IS_DESKTOP) return
+    let alive = true
+    void (async () => {
+      // wait until the local service answers, then take the local identity
+      for (let i = 0; i < 40; i++) {
+        if (await import('../../lib/desktop').then((m) => m.probeService(i === 0))) {
+          if (!alive) return
+          try {
+            const u = await liveApi.me()
+            if (!alive) return
+            useUi.getState().loginLive(u)
+            if (currentDataMode() === 'sample') useUi.getState().useSampleData()
+            setBoot('ready')
+            return
+          } catch {
+            setBoot('down')
+            return
+          }
+        }
+        await new Promise((r) => setTimeout(r, 250))
+      }
+      if (alive) setBoot('down')
+    })()
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  /* Restore a live session after a page reload (web build: JWT in
+     localStorage). The desktop flow above owns its own restore. */
+  useEffect(() => {
+    if (IS_DESKTOP) return
     const cur = useUi.getState().session
     if (cur) return
-    if (!IS_DESKTOP && !getToken()) return
+    if (!getToken()) return
     liveApi.me()
       .then((u) => useUi.getState().loginLive(u))
       .catch(() => setToken(null))
@@ -83,6 +117,19 @@ export function Shell() {
     return () => window.removeEventListener('keydown', onKey)
   }, [setCmdk])
 
+  /* Desktop boot states: the repair screen replaces the app while the local
+     service is unreachable; no login screen exists in the desktop app. */
+  if (IS_DESKTOP && boot === 'restoring') {
+    return (
+      <div className="app-backdrop grid h-screen place-items-center">
+        <div className="flex items-center gap-2.5 rounded-xl border border-border bg-panel px-5 py-4 text-[12.5px] text-fg-muted shadow-xl">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+          Starting the local service…
+        </div>
+      </div>
+    )
+  }
+  if (IS_DESKTOP && boot === 'down' && !session) return <ServiceDown />
   if (!session) return <Navigate to="/login" replace />
 
   return (

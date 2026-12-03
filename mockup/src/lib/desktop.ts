@@ -24,3 +24,17 @@ export function probeService(force = false): Promise<boolean> {
   })()
   return probe
 }
+
+/** Save a text payload (CSV export) through the native save dialog.
+ *  Resolves to the chosen path, or null when the dialog was cancelled. */
+export async function saveText(defaultName: string, contents: string): Promise<string | null> {
+  if (!IS_DESKTOP || !isTauri()) return null
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const path = await invoke<string | null>('save_text', { defaultName, contents })
+    return path ?? null
+  } catch (e) {
+    if (String(e).includes('cancelled')) return null
+    throw e
+  }
+}

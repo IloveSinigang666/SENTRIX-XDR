@@ -2,7 +2,7 @@
    Pages keep their mock-data path for demo mode; when a session is created
    through the live API they render real server data instead. */
 
-import { apiRequest, API_URL } from './transport'
+import { apiRequest, apiText, API_URL } from './transport'
 
 export { API_URL }
 
@@ -268,6 +268,25 @@ export const liveApi = {
 
   addIoc: (value: string) =>
     call<LiveIoc>('/api/iocs', { method: 'POST', body: JSON.stringify({ value }) }),
+
+  /* ----- desktop: local collector + exports ----- */
+
+  collectorStatus: () => call<LiveCollectorStatus>('/api/collector/status'),
+
+  exportEventsCsv: () => apiText('/api/export/events.csv?limit=1000', getToken()),
+  exportDetectionsCsv: () => apiText('/api/export/detections.csv', getToken()),
+}
+
+export type LiveCollectorStatus = {
+  running: boolean
+  events: number
+  lastEvent?: string | null
+  channels: string[]
+  dbPath: string
+  dbBytes: number
+  eventsPerMin: number
+  uptimeSec: number
+  version: string
 }
 
 export type LiveResponseAction = {

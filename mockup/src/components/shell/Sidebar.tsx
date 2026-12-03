@@ -1,10 +1,11 @@
 import { NavLink } from 'react-router-dom'
 import {
-  Cpu, FileText, Flame, GitBranch, Globe, LayoutDashboard, ListChecks, Monitor,
+  Activity, FileText, Flame, GitBranch, Globe, LayoutDashboard, ListChecks, Monitor,
   PanelLeftClose, PanelLeftOpen, ScrollText, Search, Settings, Shield, ShieldAlert, Wrench,
 } from 'lucide-react'
 import { useUi } from '../../stores/ui'
 import { useData } from '../../stores/data'
+import { IS_DESKTOP } from '../../lib/desktop'
 import { cn } from '../../lib/cn'
 import { Avatar } from '../ui'
 import type { Role } from '../../mock/types'
@@ -41,7 +42,7 @@ export function Sidebar() {
       label: 'Operations',
       items: [
         { to: '/', label: 'Overview', icon: LayoutDashboard },
-        { to: '/endpoints', label: 'Endpoints', icon: Monitor },
+        { to: '/endpoints', label: IS_DESKTOP ? 'This Device' : 'Endpoints', icon: Monitor },
       ],
     },
     {
@@ -67,7 +68,10 @@ export function Sidebar() {
     {
       label: 'Admin',
       items: [
-        { to: '/agents', label: 'Agent Management', icon: Cpu },
+        // fleet enrollment UI only makes sense in the lab deployment
+        ...(IS_DESKTOP
+          ? [{ to: '/collector', label: 'Collector', icon: Activity } as NavItem]
+          : [{ to: '/agents', label: 'Agent Management', icon: Activity } as NavItem]),
         { to: '/reports', label: 'Reports', icon: FileText },
         { to: '/audit', label: 'Audit Log', icon: ScrollText, adminOnly: true },
         { to: '/settings', label: 'Settings', icon: Settings },
@@ -93,7 +97,7 @@ export function Sidebar() {
             <div className="truncate text-[14px] font-bold leading-tight tracking-tight">
               Aegis <span className="text-accent">EDR</span>
             </div>
-            <div className="truncate text-[10px] text-fg-subtle">BLUE security lab</div>
+            <div className="truncate text-[10px] text-fg-subtle">{IS_DESKTOP ? 'this device' : 'BLUE security lab'}</div>
           </div>
         )}
       </div>

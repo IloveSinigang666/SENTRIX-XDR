@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, CheckCheck, LogOut, Moon, Search, ShieldAlert, Sun, UserCog } from 'lucide-react'
+import { Bell, CheckCheck, FlaskConical, LogOut, MonitorSmartphone, Moon, Search, ShieldAlert, Sun, UserCog } from 'lucide-react'
 import { useUi } from '../../stores/ui'
 import { cn } from '../../lib/cn'
 import { ago } from '../../lib/time'
+import { IS_DESKTOP } from '../../lib/desktop'
 import { Avatar, Kbd } from '../ui'
 import { WindowControls } from './WindowControls'
 import { roleLabel } from '../../lib/rbac'
@@ -56,7 +57,7 @@ export function Topbar() {
       <div className="ml-auto flex items-center gap-1.5">
         <span className="mr-1 hidden items-center gap-1.5 rounded-full border border-border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle md:flex">
           <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-ok" />
-          {session?.source === 'live' ? 'live api' : 'live sim'}
+          {session?.source === 'live' ? (IS_DESKTOP ? 'this device' : 'live api') : 'live sim'}
         </span>
 
         {/* notifications */}
@@ -149,12 +150,30 @@ export function Topbar() {
                   </button>
                 ))}
                 {session?.source === 'demo' && <div className="my-1 border-t border-border" />}
-                <button
-                  onClick={() => { logout(); setUserOpen(false); navigate('/login') }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] font-medium text-err hover:bg-err/10"
-                >
-                  <LogOut size={13} /> Sign out
-                </button>
+                {IS_DESKTOP && session?.source === 'live' && (
+                  <button
+                    onClick={() => { useUi.getState().useSampleData(); setUserOpen(false) }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] font-medium text-fg-muted hover:bg-panel-2 hover:text-fg"
+                  >
+                    <FlaskConical size={13} /> Switch to sample data
+                  </button>
+                )}
+                {IS_DESKTOP && session?.source === 'demo' && (
+                  <button
+                    onClick={() => { void useUi.getState().restoreLiveSession(); setUserOpen(false) }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] font-medium text-fg-muted hover:bg-panel-2 hover:text-fg"
+                  >
+                    <MonitorSmartphone size={13} /> Back to this device
+                  </button>
+                )}
+                {!IS_DESKTOP && (
+                  <button
+                    onClick={() => { logout(); setUserOpen(false); navigate('/login') }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] font-medium text-err hover:bg-err/10"
+                  >
+                    <LogOut size={13} /> Sign out
+                  </button>
+                )}
                 {session?.source === 'demo' && (
                 <div className="px-2 pb-1 pt-2 text-[10px] leading-snug text-fg-subtle">
                   <ShieldAlert size={10} className="mr-1 inline" />
