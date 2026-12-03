@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  ChevronRight, ExternalLink, GitBranch, Network, Radio, Search, ShieldAlert, ShieldOff, Wrench,
+  ChevronRight, ExternalLink, GitBranch, Lock, Network, Radio, Search, ShieldAlert, ShieldOff, Wrench,
 } from 'lucide-react'
 import {
   liveApi, type LiveEvent, type LiveProcessGraph, type LiveProcessNode,
@@ -225,15 +225,48 @@ export function LiveProcessExplorer() {
     })
   }
 
+  /* Verified kill: the engine re-checks image path + creation time against the
+     live process before terminating, so we send exactly what the graph saw. */
   const proposeTermination = async () => {
     if (!picked || !activeId) return
+    const image = picked.path || picked.image
+    if (!picked.pid || !image || !picked.started) {
+      pushToast('err', 'Missing process details', 'This node lacks pid / image path / start time — the engine verifies all three before terminating.')
+      return
+    }
     setBusy(true)
     try {
       await liveApi.proposeResponse(
         'killproc',
         activeId,
         `Terminate ${picked.image} (PID ${picked.pid})`,
-        `Terminate ${picked.image} (PID ${picked.pid}) and descendants on ${activeHost}.`,
+        `Terminate ${picked.image} (PID ${picked.pid}) on ${activeHost}. Verified against image path and creation time.`,
+        { pid: Number(picked.pid), image, createdAt: picked.started },
+      )
+      pushToast('ok', 'Response proposed', 'Pending approval in the Response Center.')
+    } catch (e) {
+      pushToast('err', 'Proposal failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /* Quarantine the process image (file-level): vault + remove from disk. */
+  const proposeQuarantine = async () => {
+    if (!picked || !activeId) return
+    const path = picked.path || picked.image
+    if (!path) {
+      pushToast('err', 'No file path', 'This node has no image path to quarantine.')
+      return
+    }
+    setBusy(true)
+    try {
+      await liveApi.proposeResponse(
+        'quarantine',
+        activeId,
+        `Quarantine ${picked.image}`,
+        `AES-256-GCM vault ${path} and remove it from disk on ${activeHost}.`,
+        { path, sha256: picked.hash ?? '' },
       )
       pushToast('ok', 'Response proposed', 'Pending approval in the Response Center.')
     } catch (e) {
@@ -395,12 +428,26 @@ export function LiveProcessExplorer() {
                       className="flex-1"
                       disabled={!canRespond || busy}
                       onClick={proposeTermination}
-                      title={canRespond ? 'Propose terminating this process tree' : 'Requires analyst role'}
+                      title={canRespond ? 'Propose terminating this process (verified by pid + image + start time)' : 'Requires analyst role'}
                     >
-                      <Wrench size={12} /> {busy ? 'Proposing…' : 'Propose termination'}
+                      <Wrench size={12} /> {busy ? 'Proposing…' : 'Terminate'}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={!canRespond || busy || picked.count === 0}
+                      onClick={proposeQuarantine}
+                      title={canRespond ? 'Propose vaulting the image file (AES-GCM)' : 'Requires analyst role'}
+                    >
+                      <Lock size={12} /> Quarantine image
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => navigate(`/endpoints/${activeId}`)}>Host view</Button>
                   </div>
+                  {picked.count === 0 && (
+                    <div className="mt-1.5 text-[10px] leading-snug text-fg-subtle">
+                      Exited parent — only live processes (pid + start time captured) can be terminated or quarantined.
+                    </div>
+                  )}
                 </>
               )}
             </div>

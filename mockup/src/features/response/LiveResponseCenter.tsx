@@ -1,7 +1,7 @@
 /* Response Center on live data (Phase 5): containment workflow with
    an explicit approval gate. The isolate kind flips the endpoint's isolated
    flag in the real inventory — nothing else touches a machine (SIM). */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronRight, Clock, Lock, ShieldCheck, ShieldOff, ThumbsDown, ThumbsUp, Wrench } from 'lucide-react'
@@ -44,6 +44,8 @@ export function LiveResponseCenter() {
   const [pPath, setPPath] = useState('')
   const [pSha, setPSha] = useState('')
   const [pUser, setPUser] = useState('')
+  const [pPicked, setPPicked] = useState('')
+  const [pManual, setPManual] = useState(false)
   /* Destructive actions always confirm: the modal restates the target and
      impact before the approval is sent. */
   const [confirmId, setConfirmId] = useState<string | null>(null)
@@ -60,6 +62,33 @@ export function LiveResponseCenter() {
     queryFn: () => liveApi.endpoints({ limit: 200 }),
     staleTime: 15_000,
   })
+
+  /* Live process picker for killproc: the graph carries the exact pid, image
+     path and start time the engine verifies against — no hand-typing. */
+  const { data: pickerGraph, isLoading: pickerLoading } = useQuery({
+    queryKey: ['live-process-graph-picker', epId],
+    queryFn: () => liveApi.processGraph(epId),
+    enabled: proposeOpen && kind === 'killproc' && !!epId,
+    staleTime: 10_000,
+    retry: 1,
+  })
+  const procOptions = useMemo(
+    () => (pickerGraph?.nodes ?? [])
+      .filter((n) => n.count > 0 && n.pid && n.started)
+      .sort((a, b) => (a.image || '').localeCompare(b.image || '')),
+    [pickerGraph],
+  )
+
+  const pickProcess = (key: string) => {
+    setPManual(false)
+    setPPicked(key)
+    const n = procOptions.find((p) => p.id === key)
+    if (n) {
+      setPPid(n.pid)
+      setPImage(n.path || n.image)
+      setPCreatedAt(n.started ?? '')
+    }
+  }
 
   const items = all?.items ?? []
   const selected = items.find((r) => r.id === openId) ?? null
@@ -114,7 +143,11 @@ export function LiveResponseCenter() {
     if (kind === 'killproc') {
       const pid = Number(pPid.trim())
       if (!Number.isFinite(pid) || pid <= 0) {
-        pushToast('err', 'Invalid PID', 'Terminate process needs the PID shown in Process Explorer')
+        pushToast('err', 'Invalid PID', 'Pick the process from the live list (or enter a valid PID manually)')
+        return
+      }
+      if (!pImage.trim() || !pCreatedAt.trim()) {
+        pushToast('err', 'Missing verification data', 'Termination is verified against the image path and start time — pick the process from the live list or fill both manually.')
         return
       }
       params.pid = pid
@@ -140,7 +173,7 @@ export function LiveResponseCenter() {
       setProposeOpen(false)
       setTitle('')
       setDetail('')
-      setPPid(''); setPImage(''); setPCreatedAt(''); setPPath(''); setPSha(''); setPUser('')
+      setPPid(''); setPImage(''); setPCreatedAt(''); setPPath(''); setPSha(''); setPUser(''); setPPicked(''); setPManual(false)
       await refetch()
     } catch (e) {
       pushToast('err', 'Proposal failed', e instanceof Error ? e.message : 'unknown error')
@@ -251,10 +284,11 @@ export function LiveResponseCenter() {
                 </thead>
                 <tbody>
                   {history.map((p) => (
-                    <tr key={p.id} onClick={() => setOpenId(p.id)} className="cursor-pointer border-b border-border/60 last:border-0 hover:bg-panel-2" title={p.error || undefined}>
+                    <tr key={p.id} onClick={() => setOpenId(p.id)} className="cursor-pointer border-b border-border/60 last:border-0 hover:bg-panel-2">
                       <td className="px-2.5 py-1.5">
                         <div className="text-[11.5px] font-semibold">{p.title}</div>
                         <Mono className="text-[9.5px] text-fg-subtle">{p.id.slice(0, 8)}…</Mono>
+                        {p.error && <div className="mt-0.5 max-w-[280px] truncate text-[10px] text-err" title={p.error}>{p.error}</div>}
                       </td>
                       <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{KIND_META[p.kind]?.label ?? p.kind}</td>
                       <td className="px-2.5 py-1.5 font-mono text-[10.5px] text-fg-muted">{p.hostname}</td>
@@ -427,6 +461,12 @@ export function LiveResponseCenter() {
               {KIND_META[selected.kind]?.label ?? selected.kind} · {selected.hostname} · {ago(new Date(selected.createdAt).getTime())}
             </div>
             {selected.detail && <p className="mt-2 rounded-lg border border-border bg-bg p-2.5 text-[11px] leading-snug text-fg-muted">{selected.detail}</p>}
+            {selected.status === 'failed' && selected.error && (
+              <div className="mt-3 rounded-lg border border-err/40 bg-err/5 p-2.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-err">Failure reason</div>
+                <div className="mt-1 break-words text-[11px] leading-snug text-fg">{selected.error}</div>
+              </div>
+            )}
             <div className="mt-3 text-[10px] font-bold uppercase tracking-wider text-fg-subtle">Execution steps</div>
             <div className="mt-1.5 space-y-1">
               {selected.steps.map((s, i) => {
@@ -478,16 +518,45 @@ export function LiveResponseCenter() {
 
         {/* kind-specific targets */}
         {kind === 'killproc' && (
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="PID" hint="From Process Explorer">
-              <input className={inputCls} placeholder="e.g. 4242" value={pPid} onChange={(e) => setPPid(e.target.value)} />
+          <div className="space-y-2">
+            <Field label="Running process" hint="From the live process graph — pid, image path and start time are filled in for you (the engine verifies all three)">
+              {pickerLoading ? (
+                <div className="flex h-9 items-center rounded-lg border border-border bg-bg px-3 text-[11px] text-fg-subtle">Loading live processes…</div>
+              ) : (
+                <Select
+                  ariaLabel="Running process"
+                  value={pPicked}
+                  onChange={pickProcess}
+                  options={[
+                    { value: '', label: '— select a process —' },
+                    ...procOptions.map((n) => ({ value: n.id, label: `${n.image || 'unknown'} — pid ${n.pid}` })),
+                  ]}
+                  className="w-full"
+                />
+              )}
             </Field>
-            <Field label="Image path (verified)">
-              <input className={inputCls} placeholder="C:\...\evil.exe" value={pImage} onChange={(e) => setPImage(e.target.value)} />
-            </Field>
-            <Field label="Started at (ISO, verified)" hint="From the process node payload">
-              <input className={inputCls} placeholder="2026-12-03T09:15:00Z" value={pCreatedAt} onChange={(e) => setPCreatedAt(e.target.value)} />
-            </Field>
+            {procOptions.length === 0 && !pickerLoading && (
+              <div className="rounded-lg border border-dashed border-border p-2.5 text-[10px] text-fg-subtle">
+                No live processes in the graph yet — open Process Explorer to confirm telemetry, or enter manually below.
+              </div>
+            )}
+            {!pManual ? (
+              <button onClick={() => setPManual(true)} className="text-[10.5px] font-semibold text-accent hover:underline">
+                Enter details manually instead
+              </button>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-bg p-2.5">
+                <Field label="PID">
+                  <input className={inputCls} placeholder="e.g. 4242" value={pPid} onChange={(e) => setPPid(e.target.value)} />
+                </Field>
+                <Field label="Image path (verified)">
+                  <input className={inputCls} placeholder="C:\...\evil.exe" value={pImage} onChange={(e) => setPImage(e.target.value)} />
+                </Field>
+                <Field label="Started at (ISO, verified)">
+                  <input className={inputCls} placeholder="2026-12-03T09:15:00Z" value={pCreatedAt} onChange={(e) => setPCreatedAt(e.target.value)} />
+                </Field>
+              </div>
+            )}
           </div>
         )}
         {kind === 'quarantine' && (
@@ -495,7 +564,7 @@ export function LiveResponseCenter() {
             <Field label="File path (absolute)">
               <input className={inputCls} placeholder="C:\Users\me\Downloads\tool.exe" value={pPath} onChange={(e) => setPPath(e.target.value)} />
             </Field>
-            <Field label="SHA-256 (must match)" hint="Windows / Program Files paths are refused; the hash is verified before vaulting">
+            <Field label="SHA-256 (optional)" hint="If given it must match; otherwise the hash is computed and recorded when vaulting. Windows / Program Files paths are refused.">
               <input className={inputCls} placeholder="8c12c9f4…" value={pSha} onChange={(e) => setPSha(e.target.value)} />
             </Field>
           </div>

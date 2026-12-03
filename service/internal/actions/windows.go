@@ -94,7 +94,7 @@ func (d *Direct) KillProcess(_ context.Context, p Params) error {
 	}
 	image := windows.UTF16ToString(imageBuf[:size])
 	if !strings.EqualFold(image, p.Image) {
-		return fmt.Errorf("pid %d image mismatch: have %q, expected %q", pid, image, p.Image)
+		return fmt.Errorf("pid %d image mismatch: running %q, proposal said %q — re-pick the process from Process Explorer (the PID may have been reused)", pid, image, p.Image)
 	}
 
 	// verification: creation time within ±5s of what the UI showed
@@ -113,7 +113,7 @@ func (d *Direct) KillProcess(_ context.Context, p Params) error {
 			delta = -delta
 		}
 		if delta > 5*time.Second {
-			return fmt.Errorf("pid %d creation time mismatch: process started %s, proposal saw %s",
+			return fmt.Errorf("pid %d creation time mismatch: process started %s, proposal saw %s — the process was probably restarted; re-pick it from Process Explorer",
 				pid, actual.Format(time.RFC3339Nano), created.Format(time.RFC3339Nano))
 		}
 	}
