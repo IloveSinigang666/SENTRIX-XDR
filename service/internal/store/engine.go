@@ -7,6 +7,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -160,6 +162,57 @@ func (s *DB) IocNetHits(ctx context.Context, watermark time.Time) ([]detect.IocH
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// RecentEventsByTypes returns the most recent events of the given types
+// across all endpoints (behavioral detectors correlate across the window).
+func (s *DB) RecentEventsByTypes(ctx context.Context, types []string, since time.Time, limit int) ([]detect.EventHit, error) {
+	if len(types) == 0 {
+		return nil, nil
+	}
+	qs := strings.TrimSuffix(strings.Repeat("?, ", len(types)), ", ")
+	args := make([]any, 0, len(types)+2)
+	for _, t := range types {
+		args = append(args, t)
+	}
+	args = append(args, FromTime(since), limit)
+	rows, err := s.sql.QueryContext(ctx, `SELECT e.endpoint_id, e.ts, e.payload FROM events e
+		WHERE e.type IN (`+qs+`) AND e.ts > ?
+		ORDER BY e.ts DESC LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []detect.EventHit
+	for rows.Next() {
+		var h detect.EventHit
+		var ts, payload string
+		if err := rows.Scan(&h.EndpointID, &ts, &payload); err != nil {
+			return nil, err
+		}
+		if h.TS, err = ParseTime(ts); err != nil {
+			h.TS = time.Now().UTC()
+		}
+		h.Payload = []byte(payload)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// HasOpenDetection reports whether an open detection for (rule, endpoint)
+// already exists — the behavioral detectors' dedup guard.
+func (s *DB) HasOpenDetection(ctx context.Context, ruleID, endpointID string) (bool, error) {
+	var one int
+	err := s.sql.QueryRowContext(ctx, `SELECT 1 FROM detections
+		WHERE rule_id = ? AND endpoint_id = ? AND status IN ('new','in_progress') LIMIT 1`,
+		ruleID, endpointID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *DB) InsertDetection(ctx context.Context, d detect.DetectionInsert) error {

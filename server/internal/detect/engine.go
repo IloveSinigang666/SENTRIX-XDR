@@ -125,6 +125,8 @@ type EngineStore interface {
 	MatchEvents(ctx context.Context, q MatchQuery) ([]EventHit, error)
 	ThresholdBursts(ctx context.Context, q ThresholdQuery) ([]EndpointCount, error)
 	IocNetHits(ctx context.Context, watermark time.Time) ([]IocHit, error)
+	RecentEventsByTypes(ctx context.Context, types []string, since time.Time, limit int) ([]EventHit, error)
+	HasOpenDetection(ctx context.Context, ruleID, endpointID string) (bool, error)
 	InsertDetection(ctx context.Context, d DetectionInsert) error
 	BumpRuleHits(ctx context.Context, ruleID string) error
 	RescoreRisk(ctx context.Context) error
@@ -162,8 +164,15 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 		return err
 	}
 
-	if err := e.matchRules(ctx); err != nil {
+	rules, err := e.st.EnabledRules(ctx)
+	if err != nil {
 		return fmt.Errorf("rules: %w", err)
+	}
+	if err := e.matchRules(ctx, rules); err != nil {
+		return fmt.Errorf("rules: %w", err)
+	}
+	if err := e.behavioral(ctx, rules); err != nil {
+		return fmt.Errorf("behavioral: %w", err)
 	}
 	if err := e.matchIocs(ctx); err != nil {
 		return fmt.Errorf("iocs: %w", err)
@@ -215,11 +224,7 @@ func (e *Engine) flushWebhooks(ctx context.Context) {
 }
 
 // matchRules fires event-match and threshold rules.
-func (e *Engine) matchRules(ctx context.Context) error {
-	rules, err := e.st.EnabledRules(ctx)
-	if err != nil {
-		return err
-	}
+func (e *Engine) matchRules(ctx context.Context, rules []RuleRow) error {
 	for _, r := range rules {
 		var spec RuleSpec
 		if err := json.Unmarshal(r.Spec, &spec); err != nil {

@@ -5,7 +5,10 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"aegis/internal/detect"
 )
@@ -134,6 +137,40 @@ func (s *Store) IocNetHits(ctx context.Context, watermark time.Time) ([]detect.I
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// RecentEventsByTypes returns the most recent events of the given types
+// across all endpoints (behavioral detectors correlate across the window).
+func (s *Store) RecentEventsByTypes(ctx context.Context, types []string, since time.Time, limit int) ([]detect.EventHit, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT e.endpoint_id, e.ts, e.payload FROM events e
+		WHERE e.type = ANY($1) AND e.ts > $2
+		ORDER BY e.ts DESC LIMIT $3`, types, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []detect.EventHit
+	for rows.Next() {
+		var h detect.EventHit
+		if err := rows.Scan(&h.EndpointID, &h.TS, &h.Payload); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// HasOpenDetection reports whether an open detection for (rule, endpoint)
+// already exists — the behavioral detectors' dedup guard.
+func (s *Store) HasOpenDetection(ctx context.Context, ruleID, endpointID string) (bool, error) {
+	var one int
+	err := s.Pool.QueryRow(ctx, `SELECT 1 FROM detections
+		WHERE rule_id = $1 AND endpoint_id = $2 AND status IN ('new','in_progress') LIMIT 1`,
+		ruleID, endpointID).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (s *Store) InsertDetection(ctx context.Context, d detect.DetectionInsert) error {
