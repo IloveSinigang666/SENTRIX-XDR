@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -181,21 +182,23 @@ func (s *Store) CorrelateDetections(ctx context.Context) (created, joined int, e
 			return created, joined, err
 		}
 
-		summary, _ := json.Marshal(map[string]any{
-			"event":    "incident_opened",
-			"by":       "correlation-engine",
-			"kind":     "status",
-			"ts":       timeNowRFC3339(),
-			"endpoint": g.endpointID,
-		})
+		// Timeline entries use the UI shape ({ts, who, kind, text}) — the
+		// drawer renders `text` verbatim; structured fields go in detection_ids
+		// / endpoint_ids, not free-text JSON.
+		tl, _ := json.Marshal([]map[string]any{{
+			"ts":   timeNowRFC3339(),
+			"who":  "correlation-engine",
+			"kind": "status",
+			"text": fmt.Sprintf("Incident opened — %d open detections correlated on this endpoint", g.count),
+		}})
 		endpoints, _ := json.Marshal([]string{g.endpointID})
 		if _, err := s.Pool.Exec(ctx, `INSERT INTO incidents (title, sev, endpoint_ids, detection_ids, summary, timeline)
 			VALUES ($1, $2, $3,
 				(SELECT jsonb_agg(id) FROM detections WHERE endpoint_id = $4 AND status IN ('new','in_progress')),
-				$5, jsonb_build_array($6::jsonb))`,
+				$5, $6::jsonb)`,
 			"Multi-signal activity on "+hostFor(ctx, s, g.endpointID), g.sev, endpoints, g.endpointID,
 			strconv.Itoa(g.count) + " open detections correlated on this endpoint within the evaluation window",
-			string(summary)); err != nil {
+			string(tl)); err != nil {
 			return created, joined, err
 		}
 		created++

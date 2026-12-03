@@ -15,6 +15,29 @@ import {
 
 const STATUSES = ['all', 'open', 'investigating', 'contained', 'closed'] as const
 
+/* Legacy correlated incidents stored a JSON object in `summary` and timeline
+   entries without `text` — render those as their human equivalents. */
+function summaryText(s: string | undefined): string {
+  if (!s) return 'No summary.'
+  const t = s.trim()
+  if (t.startsWith('{')) {
+    try {
+      const o = JSON.parse(t) as { event?: string; by?: string }
+      if (o && typeof o === 'object' && o.event === 'incident_opened') {
+        return `Incident opened by ${o.by ?? 'the correlation engine'}.`
+      }
+    } catch { /* plain text after all */ }
+  }
+  return s
+}
+
+function timelineText(t: { text?: string } & Record<string, unknown>): string {
+  if (t.text) return t.text
+  if (t.event === 'incident_opened') return `Incident opened by ${String(t.by ?? 'the correlation engine')}.`
+  const raw = JSON.stringify(t)
+  return raw.length > 120 ? raw.slice(0, 120) + '…' : raw
+}
+
 export function LiveIncidents() {
   const navigate = useNavigate()
   const session = useUi((s) => s.session)
@@ -221,7 +244,7 @@ export function LiveIncidents() {
               <div className="grid grid-cols-12 gap-3 p-3.5">
                 <div className="col-span-12 md:col-span-7">
                   <SectionTitle>Summary</SectionTitle>
-                  <p className="text-[12.5px] leading-relaxed text-fg-muted">{selected.summary}</p>
+                  <p className="text-[12.5px] leading-relaxed text-fg-muted">{summaryText(selected.summary)}</p>
 
                   <div className="mt-4">
                     <SectionTitle right={<span className="text-[10px] text-fg-subtle">{(selected.detectionIds ?? []).length} linked</span>}>Linked detections</SectionTitle>
@@ -271,8 +294,10 @@ export function LiveIncidents() {
                   <div className="space-y-2">
                     {(selected.timeline ?? []).map((t, i) => (
                       <div key={i} className="rounded-md border border-border bg-bg px-2 py-1.5 text-[11px] text-fg-muted">
-                        {t.text ?? JSON.stringify(t)}
-                        <div className="mt-0.5 font-mono text-[9.5px] text-fg-subtle">{t.ts ? ago(new Date(t.ts).getTime()) : ''} · {t.kind ?? 'event'}</div>
+                        {timelineText(t)}
+                        <div className="mt-0.5 font-mono text-[9.5px] text-fg-subtle">
+                          {t.ts ? ago(new Date(t.ts).getTime()) : ''} · {t.who ?? t.kind ?? 'event'}
+                        </div>
                       </div>
                     ))}
                   </div>

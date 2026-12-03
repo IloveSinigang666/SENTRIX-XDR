@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -174,16 +175,20 @@ func (s *DB) CorrelateDetections(ctx context.Context) (created, joined int, err 
 		}
 		detsJSON, _ := json.Marshal(detIDs)
 		epsJSON, _ := json.Marshal([]string{endpointID})
-		summary, _ := json.Marshal(map[string]any{
-			"event": "incident_opened", "by": "correlation-engine", "kind": "status",
-			"ts": nowRFC3339(), "endpoint": endpointID,
-		})
-		tl, _ := json.Marshal([]map[string]any{{"event": "incident_opened", "by": "correlation-engine", "kind": "status", "ts": nowRFC3339(), "endpoint": endpointID}})
+		// summary is human text (the drawer renders it verbatim); structured
+		// context lives in the timeline entries, shaped for the UI.
+		summary := fmt.Sprintf("%d open detections correlated on this endpoint within the evaluation window", len(items))
+		tl, _ := json.Marshal([]map[string]any{{
+			"ts":   nowRFC3339(),
+			"who":  "correlation-engine",
+			"kind": "status",
+			"text": fmt.Sprintf("Incident opened — %d open detections correlated on this endpoint", len(items)),
+		}})
 		_, err = s.sql.ExecContext(ctx, `INSERT INTO incidents
 			(id, title, sev, status, endpoint_ids, detection_ids, summary, timeline, opened_at, updated_at)
 			VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`,
 			uuid.NewString(), "Multi-signal activity on "+s.hostFor(ctx, endpointID), sev,
-			string(epsJSON), string(detsJSON), string(summary), string(tl), Now(), Now())
+			string(epsJSON), string(detsJSON), summary, string(tl), Now(), Now())
 		if err != nil {
 			return created, joined, err
 		}
