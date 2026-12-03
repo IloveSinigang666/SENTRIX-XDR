@@ -69,7 +69,7 @@ export function LiveResponseCenter() {
   const { data: liveProcs, isLoading: pickerLoading } = useQuery({
     queryKey: ['live-processes-picker'],
     queryFn: liveApi.processesLive,
-    enabled: proposeOpen && kind === 'killproc',
+    enabled: proposeOpen && kind === 'killproc' && IS_DESKTOP,
     refetchInterval: 10_000,
     retry: 1,
   })
@@ -152,7 +152,7 @@ export function LiveResponseCenter() {
         return
       }
       // propose-time pre-check: the PID must exist in the live table right now
-      if (liveProcs && !liveProcs.items.some((p) => p.pid === pid)) {
+      if (IS_DESKTOP && liveProcs && liveProcs.items.length > 0 && !liveProcs.items.some((p) => p.pid === pid)) {
         pushToast('err', 'Process already exited', `${pImage.trim()} (pid ${pid}) is not running anymore — re-pick it from the live list.`)
         return
       }

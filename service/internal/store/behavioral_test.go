@@ -47,7 +47,7 @@ func TestBehavioralUnsignedNet(t *testing.T) {
 		t.Fatalf("want 1 critical behavioral detection, got %d", total)
 	}
 	d := dets[0]
-	if d.RuleID == nil || *d.RuleID != "builtin-unsigned-net" {
+	if d.RuleID == nil || *d.RuleID != detect.BuiltinUnsignedNet {
 		t.Fatalf("wrong rule: %+v", d.RuleID)
 	}
 	var ev struct {
@@ -117,7 +117,7 @@ func TestBehavioralUserPathAndCmdline(t *testing.T) {
 
 	// disabling a builtin rule stops its detector: clear state AND events (the
 	// cmdline detector legitimately re-evaluates anything still in its window)
-	if _, err := db.SetRuleEnabled(ctx, "builtin-userpath-exec", false); err != nil {
+	if _, err := db.SetRuleEnabled(ctx, detect.BuiltinUserPathExec, false); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
 	if _, err := db.SQL().ExecContext(ctx, `DELETE FROM detections`); err != nil {

@@ -49,7 +49,7 @@ interface UiState {
   notifications: Notification[]
   cmdkOpen: boolean
   range: '24h' | '7d' | '30d'
-  toggleTheme: () => void
+  toggleTheme: (origin?: { x: number; y: number }) => void
   toggleSidebar: () => void
   login: (userId: string) => void
   loginLive: (u: LiveUser) => void
@@ -97,10 +97,34 @@ export const useUi = create<UiState>()((set, get) => ({
   cmdkOpen: false,
   range: '7d',
 
-  toggleTheme: () => {
+  toggleTheme: (origin) => {
     const next = get().theme === 'dark' ? 'light' : 'dark'
-    applyTheme(next)
-    set({ theme: next })
+    const apply = () => {
+      applyTheme(next)
+      set({ theme: next })
+    }
+    // Circular reveal out of the toggle icon (View Transitions API). Falls
+    // back to an instant swap when unsupported or reduced-motion is set.
+    type VTDocument = Document & {
+      startViewTransition?: (cb: () => void) => { ready: Promise<void> }
+    }
+    const doc = document as VTDocument
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (!origin || reduced || typeof doc.startViewTransition !== 'function') {
+      apply()
+      return
+    }
+    const vt = doc.startViewTransition(() => apply())
+    void vt.ready
+      .then(() => {
+        const { x, y } = origin
+        const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y))
+        document.documentElement.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+          { duration: 500, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' },
+        )
+      })
+      .catch(() => { /* transition skipped (rapid toggle) */ })
   },
 
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),

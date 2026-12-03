@@ -15,6 +15,7 @@ import { useUi } from '../../stores/ui'
 import { can } from '../../lib/rbac'
 import { ago } from '../../lib/time'
 import { cn } from '../../lib/cn'
+import { IS_DESKTOP } from '../../lib/desktop'
 import {
   Button, EmptyState, inputCls, KV, Mono, PageHead, SectionTitle, SevBadge, StatCard,
 } from '../../components/ui'
@@ -199,13 +200,14 @@ export function LiveProcessExplorer() {
     enabled: !!activeId,
   })
 
-  /* Real-time process table: the graph is history, this is "running now". */
+  /* Real-time process table: the graph is history, this is "running now".
+     Desktop-only route — the lab build skips it (graph-only UI there). */
   const { data: live } = useQuery({
     queryKey: ['live-process-table'],
     queryFn: liveApi.processesLive,
     refetchInterval: 15_000,
     retry: 1,
-    enabled: !!activeId,
+    enabled: !!activeId && IS_DESKTOP,
   })
   const livePids = useMemo(() => {
     const m = new Map<number, string>()
@@ -217,7 +219,8 @@ export function LiveProcessExplorer() {
   const all = useMemo(() => flatten(roots), [roots])
   const byId = useMemo(() => new Map(all.map((n) => [n.id, n])), [all])
   const picked = pickedId ? byId.get(pickedId) ?? null : null
-  const runningNow = picked ? livePids.has(Number(picked.pid)) : false
+  // web/lab build: no live table — the simulated stepper ignores params anyway
+  const runningNow = picked ? (IS_DESKTOP ? livePids.has(Number(picked.pid)) : true) : false
 
   const needle = q.trim().toLowerCase()
   const processes = all.filter((n) => n.count > 0).length
@@ -249,7 +252,7 @@ export function LiveProcessExplorer() {
       pushToast('err', 'Missing process details', 'This node lacks pid / image path / start time — the engine verifies all three before terminating.')
       return
     }
-    if (livePids && !livePids.has(Number(picked.pid))) {
+    if (IS_DESKTOP && livePids.size > 0 && !livePids.has(Number(picked.pid))) {
       pushToast('err', 'Process already exited', `PID ${picked.pid} is not in the live process table anymore — re-pick it from the tree.`)
       return
     }
@@ -278,7 +281,7 @@ export function LiveProcessExplorer() {
       pushToast('err', 'No file path', 'This node has no image path to quarantine.')
       return
     }
-    if (livePids && !livePids.has(Number(picked.pid))) {
+    if (IS_DESKTOP && livePids.size > 0 && !livePids.has(Number(picked.pid))) {
       pushToast('err', 'Process already exited', `PID ${picked.pid} is not running anymore — the image file can only be quarantined while the process runs.`)
       return
     }

@@ -7,6 +7,7 @@ import {
   Loader2, Moon, RefreshCw, Server, Shield, TriangleAlert, Wrench,
 } from 'lucide-react'
 import { probeService } from '../../lib/desktop'
+import { centerOf } from '../../lib/pointer'
 import { useUi } from '../../stores/ui'
 import { cn } from '../../lib/cn'
 
@@ -86,7 +87,7 @@ export function ServiceDown() {
     <div className="login-backdrop grid min-h-full place-items-center px-4 py-10">
       <div className="relative w-full max-w-[560px] overflow-hidden rounded-[28px] border border-border bg-panel shadow-2xl">
         <button
-          onClick={toggleTheme}
+          onClick={(e) => toggleTheme(centerOf(e))}
           aria-label="Toggle theme"
           className="absolute right-5 top-5 z-10 grid h-9 w-9 place-items-center rounded-full border border-border bg-panel text-fg-muted shadow-sm transition-colors hover:text-fg"
         >

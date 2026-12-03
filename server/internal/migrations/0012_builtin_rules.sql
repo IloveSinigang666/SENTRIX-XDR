@@ -6,15 +6,15 @@
 
 INSERT INTO rules (id, name, format, enabled, severity, mitre, spec, content)
 VALUES
-('builtin-unsigned-net', 'Unsigned process made an outbound connection', 'behavioral', TRUE, 'critical', 'T1071',
+('00000000-0000-0000-0000-00000000a001', 'Unsigned process made an outbound connection', 'behavioral', TRUE, 'critical', 'T1071',
  '{}',
  'Built-in behavioral detector: an executable without a valid signature established an outbound network connection. Typical of reverse shells, downloaders and dropped payloads calling home.'),
 
-('builtin-userpath-exec', 'Executable ran from a user-writable path', 'behavioral', TRUE, 'high', 'T1059',
+('00000000-0000-0000-0000-00000000a002', 'Executable ran from a user-writable path', 'behavioral', TRUE, 'high', 'T1059',
  '{}',
  'Built-in behavioral detector: a process was launched from TEMP / Downloads / AppData / Public - the classic dropper and stager location.'),
 
-('builtin-suspicious-cmdline', 'Suspicious command line detected', 'behavioral', TRUE, 'high', 'T1059.001',
+('00000000-0000-0000-0000-00000000a003', 'Suspicious command line detected', 'behavioral', TRUE, 'high', 'T1059.001',
  '{}',
  'Built-in behavioral detector: a command line matched a known malicious pattern (encoded PowerShell, Invoke-Expression, DownloadString, certutil/bitsadmin downloads, shadow-copy deletion, SAM registry dumps).')
 ON CONFLICT (id) DO NOTHING;

@@ -23,11 +23,13 @@ import (
 
 const behavioralWindow = 30 * time.Minute
 
-// BuiltinRuleIDs are the rule rows backing these detectors.
+// BuiltinRuleIDs are the rule rows backing these detectors. Fixed UUIDs so
+// both the lab (rules.id is a uuid column) and the desktop service (TEXT)
+// can seed and reference them.
 const (
-	BuiltinUnsignedNet  = "builtin-unsigned-net"
-	BuiltinUserPathExec = "builtin-userpath-exec"
-	BuiltinSuspCmdline  = "builtin-suspicious-cmdline"
+	BuiltinUnsignedNet  = "00000000-0000-0000-0000-00000000a001"
+	BuiltinUserPathExec = "00000000-0000-0000-0000-00000000a002"
+	BuiltinSuspCmdline  = "00000000-0000-0000-0000-00000000a003"
 )
 
 var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{

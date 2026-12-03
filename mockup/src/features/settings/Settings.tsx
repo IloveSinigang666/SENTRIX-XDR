@@ -9,6 +9,7 @@ import { can, roleLabel } from '../../lib/rbac'
 import type { Role } from '../../mock/types'
 import { ago } from '../../lib/time'
 import { cn } from '../../lib/cn'
+import { centerOf } from '../../lib/pointer'
 import {
   Button, EmptyState, Field, GenericPill, inputCls, KV, Modal, Mono, PageHead, Select,
   StatCard, Tabs, Toggle,
@@ -144,7 +145,7 @@ export function SettingsPage() {
               ]).map((t) => (
                 <button
                   key={t.id}
-                  onClick={() => { if (theme !== t.id) toggleTheme() }}
+                  onClick={(e) => { if (theme !== t.id) toggleTheme(centerOf(e)) }}
                   className={cn('rounded-lg border p-3 text-left', theme === t.id ? 'border-accent bg-accent-soft' : 'border-border hover:border-fg-subtle')}
                 >
                   <div className="flex items-center gap-2 text-[12px] font-semibold">{t.icon}{t.label}{theme === t.id && <Check size={12} className="ml-auto text-accent" />}</div>

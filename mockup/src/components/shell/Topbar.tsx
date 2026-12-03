@@ -4,6 +4,7 @@ import { Bell, CheckCheck, FlaskConical, LogOut, MonitorSmartphone, Moon, Search
 import { useUi } from '../../stores/ui'
 import { cn } from '../../lib/cn'
 import { ago } from '../../lib/time'
+import { centerOf } from '../../lib/pointer'
 import { IS_DESKTOP } from '../../lib/desktop'
 import { Avatar, Kbd } from '../ui'
 import { WindowControls } from './WindowControls'
@@ -106,7 +107,7 @@ export function Topbar() {
         </div>
 
         <button
-          onClick={toggleTheme}
+          onClick={(e) => toggleTheme(centerOf(e))}
           className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted hover:bg-panel-2 hover:text-fg"
           title="Toggle light / dark theme"
           aria-label="Toggle theme"

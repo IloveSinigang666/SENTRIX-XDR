@@ -12,6 +12,7 @@ import { seedUsers } from '../../mock/seed'
 import { cn } from '../../lib/cn'
 import { Kbd } from '../ui'
 import { roleLabel } from '../../lib/rbac'
+import { centerOf } from '../../lib/pointer'
 import { liveApi, API_URL } from '../../lib/liveApi'
 import { probeService, IS_DESKTOP } from '../../lib/desktop'
 
@@ -102,7 +103,7 @@ export function LoginPage() {
 
         {/* theme toggle — the reference's top-right circle button */}
         <button
-          onClick={toggleTheme}
+          onClick={(e) => toggleTheme(centerOf(e))}
           aria-label="Toggle theme"
           className="absolute right-5 top-5 z-10 grid h-9 w-9 place-items-center rounded-full border border-border bg-panel text-fg-muted shadow-sm transition-colors hover:text-fg"
         >
