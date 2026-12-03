@@ -56,8 +56,8 @@ export function WindowControls() {
       </button>
       <button
         className="flex h-8 w-11 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-[#e81123] hover:text-white"
-        title="Close"
-        aria-label="Close window"
+        title="Hide to tray (keeps protecting)"
+        aria-label="Hide window to tray"
         onClick={() => void currentWindow().then((w) => w.close())}
       >
         <X size={15} />

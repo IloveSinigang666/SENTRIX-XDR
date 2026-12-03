@@ -4,7 +4,11 @@ mod pipe;
 
 use serde::Serialize;
 use std::os::windows::process::CommandExt;
-use tauri::Manager;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Manager,
+};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -113,10 +117,59 @@ fn service_candidates(app: &tauri::AppHandle) -> Vec<std::path::PathBuf> {
     v
 }
 
+/// Show and focus the main window (tray click, second launch, menu).
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
 fn main() {
     tauri::Builder::default()
+        // must be the first plugin: a second launch just focuses the window
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app);
+        }))
         .plugin(tauri_plugin_notification::init())
+        .on_window_event(|window, event| {
+            // Docker-style close: X hides to the tray, the app keeps running
+            // (the service is a separate process and unaffected either way).
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let _ = window.hide();
+                api.prevent_close();
+            }
+        })
         .setup(|app| {
+            // tray icon: left click reopens, right-click menu has Open/Quit
+            let open_item = MenuItem::with_id(app, "open", "Open dashboard", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit (service keeps running)", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
+            let tray = TrayIconBuilder::with_id("kyo-tray")
+                .icon(app.default_window_icon().expect("app icon").clone())
+                .tooltip("Kyo EDR — protecting this device")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show_main(tray.app_handle());
+                    }
+                })
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => show_main(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+            // keep the tray alive for the app lifetime
+            app.manage(tray);
+
             // Bring the control plane up before the UI needs it: if a service
             // is registered, start it (works unelevated via the DACL);
             // otherwise launch the bundled one (portable run).
