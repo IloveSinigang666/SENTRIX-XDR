@@ -668,7 +668,7 @@ func (s *DB) EnsureLocalIdentity(ctx context.Context, h HostInfo) (User, Endpoin
 
 // CollectorStatus reads the capture summary for the UI.
 func (s *DB) CollectorStatus(ctx context.Context) (CollectorStatus, error) {
-	st := CollectorStatus{Running: true, Channels: []string{}, DBPath: s.path}
+	st := CollectorStatus{Running: true, Channels: []string{}, DBPath: s.path, DBBytes: s.DBBytes()}
 	if err := s.sql.QueryRowContext(ctx, `SELECT count(*) FROM events`).Scan(&st.Events); err != nil {
 		return st, err
 	}

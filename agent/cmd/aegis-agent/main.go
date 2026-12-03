@@ -2,6 +2,9 @@
 // with host metrics, and real Windows Event Log collection (Sysmon / Security
 // / System / Application). Real telemetry is stored with is_synthetic=false —
 // the locked decision keeps it separate from eventgen lab data.
+//
+// The collect/heartbeat cycle itself lives in agent.RunLoop; this file only
+// wires enrollment, state persistence and the HTTP sink.
 package main
 
 import (
@@ -18,8 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"aegis/agent/internal/agent"
-	"aegis/agent/internal/wel"
+	"aegis/agent/agent"
 )
 
 var (
@@ -46,29 +48,6 @@ func envOr(k, d string) string {
 }
 
 var client = &http.Client{Timeout: 20 * time.Second}
-
-func post(path, token string, body any) (int, []byte, error) {
-	b, err := json.Marshal(body)
-	if err != nil {
-		return 0, nil, err
-	}
-	req, err := http.NewRequest("POST", *apiURL+path, bytes.NewReader(b))
-	if err != nil {
-		return 0, nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer resp.Body.Close()
-	out := new(bytes.Buffer)
-	_, _ = out.ReadFrom(resp.Body)
-	return resp.StatusCode, out.Bytes(), nil
-}
 
 func main() {
 	// `aegis-agent svc <install|uninstall|run|debug>` manages the Windows
@@ -162,8 +141,9 @@ func setupLogFile() {
 	log.SetOutput(f)
 }
 
-// runAgent is the shared agent loop for console and service modes. It returns
-// promptly once ctx is cancelled (service stop).
+// runAgent enrolls (or restores state), then hands control to the shared
+// agent.RunLoop with an HTTP sink. It returns promptly once ctx is cancelled
+// (service stop).
 func runAgent(ctx context.Context) {
 	statePath := *stateP
 	if statePath == "" {
@@ -188,7 +168,7 @@ func runAgent(ctx context.Context) {
 		body, _ := json.Marshal(map[string]any{
 			"code": *code, "hostname": hostname,
 			"os": runtime.GOOS, "osVersion": agent.OSVersion(),
-			"agent.AgentVersion": agent.AgentVersion, "ip": agent.LocalIP(),
+			"agentVersion": agent.AgentVersion, "ip": agent.LocalIP(),
 			"group": "windows-agents",
 		})
 		sc, out, err := post("/api/enrollment/redeem", "", json.RawMessage(body))
@@ -197,7 +177,7 @@ func runAgent(ctx context.Context) {
 		}
 		var red struct {
 			Endpoint   struct{ ID string `json:"id"` } `json:"endpoint"`
-			AgentToken string                         `json:"agentToken"`
+			AgentToken string                          `json:"agentToken"`
 		}
 		if err := json.Unmarshal(out, &red); err != nil {
 			log.Fatalf("enroll response: %v", err)
@@ -221,136 +201,75 @@ func runAgent(ctx context.Context) {
 			channels = append(channels, agent.Channel{Name: strings.TrimSpace(c), Kind: "application"})
 		}
 	}
-	// skip channels this machine cannot read (missing Sysmon, non-admin Security…)
-	var active []agent.Channel
-	for _, c := range channels {
-		if wel.ChannelExists(c.Name) {
-			active = append(active, c)
-			log.Printf("collecting channel %q", c.Name)
-		} else {
-			log.Printf("channel unavailable, skipping: %q", c.Name)
-		}
-	}
-	if len(active) == 0 {
-		log.Printf("warning: no readable channels — heartbeats only")
-	}
 
-	agent.PrimeMetrics()
-	collectors := make([]agent.Collector, len(active))
-	for i, c := range active {
-		col := agent.Collector{Channel: c, Backfill: *backfill}
-		if c.Kind == "security" && !*allWfp {
-			col.ExcludeIDs = []uint32{5156} // WFP allow events duplicate netscan telemetry
-			log.Printf("excluding Security 5156 (wfp allow) — -all-wfp to keep")
-		}
-		collectors[i] = col
-	}
-	var tracker *agent.ProcTracker
-	if *procscan {
-		// Re-report the full table every 20 cycles (~5 min at the default
-		// interval) so the live graph drops processes that have exited.
-		tracker = &agent.ProcTracker{FullEvery: 20}
-		log.Printf("process snapshot enabled (process_create telemetry without Sysmon/4688)")
-	}
-	var conns *agent.ConnTracker
-	if *netscan {
-		conns = &agent.ConnTracker{}
-		log.Printf("network snapshot enabled (net_connect telemetry)")
-	}
+	sink := &httpSink{token: st.AgentToken}
+	opts := agent.Options{
+		Interval: *interval,
+		Backfill: *backfill,
+		Channels: channels,
+		AllWFP:   *allWfp,
+		ProcScan: *procscan,
+		NetScan:  *netscan,
+		DiskPath: *diskPath,
+		Once:     *once,
 
-	for cycle := 0; ; cycle++ {
-		runCycle(st, collectors, tracker, conns, statePath)
-		if *once || ctx.Err() != nil {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(*interval):
-		}
+		EndpointID: st.EndpointID,
+		Bookmarks:  st.Bookmarks,
+		OnBookmarks: func(bm map[string]uint64) error {
+			return st.Save(statePath)
+		},
+	}
+	if err := agent.RunLoop(ctx, opts, sink); err != nil {
+		log.Fatalf("agent loop: %v", err)
 	}
 }
 
-func runCycle(st *agent.State, collectors []agent.Collector, tracker *agent.ProcTracker, conns *agent.ConnTracker, statePath string) {
-	/* heartbeat + host metrics */
-	m := agent.CollectMetrics(*diskPath)
-	sc, out, err := post("/api/agent/heartbeat", st.AgentToken, map[string]any{
+// httpSink delivers heartbeats and telemetry to the control-plane API.
+type httpSink struct{ token string }
+
+func (h *httpSink) Heartbeat(ctx context.Context, m agent.Metrics, version string) error {
+	sc, out, err := postCtx(ctx, "/api/agent/heartbeat", h.token, map[string]any{
 		"uptimeSeconds": m.UptimeSec,
 		"cpuPct":        m.CPUPct, "memPct": m.MemPct, "diskPct": m.DiskPct,
-		"health": "good", "agent.AgentVersion": agent.AgentVersion,
+		"health": "good", "agentVersion": version,
 	})
 	if err != nil || sc != 200 {
-		log.Printf("heartbeat: HTTP %d %s (%v)", sc, out, err)
-		return
+		return fmt.Errorf("HTTP %d %s (%v)", sc, out, err)
 	}
+	return nil
+}
 
-	/* host metrics as a telemetry event */
-	now := time.Now()
-	evs := []agent.InEvent{{
-		EndpointID: st.EndpointID,
-		TS:         &now,
-		Type:       "host_metrics",
-		Label:      fmt.Sprintf("heartbeat: cpu %.0f%% mem %.0f%% disk %.0f%%", m.CPUPct, m.MemPct, m.DiskPct),
-		Payload:    map[string]any{"cpuPct": m.CPUPct, "memPct": m.MemPct, "diskPct": m.DiskPct, "source": "agent"},
-	}}
-
-	/* event log collection */
-	dirty := false
-	for i := range collectors {
-		evs2, bm, err := collectors[i].Collect(st.Bookmarks[collectors[i].Channel.Name])
-		if err != nil {
-			// channel rotated, locked or a parse issue — log it so failures
-			// are visible; retry next cycle.
-			log.Printf("collect %q: %v", collectors[i].Channel.Name, err)
-			continue
-		}
-		if len(evs2) > 0 {
-			log.Printf("collect %q: %d events (bm %d -> %d)", collectors[i].Channel.Name, len(evs2), st.Bookmarks[collectors[i].Channel.Name], bm)
-		}
-		if bm != st.Bookmarks[collectors[i].Channel.Name] {
-			st.Bookmarks[collectors[i].Channel.Name] = bm
-			dirty = true
-		}
-		for j := range evs2 {
-			evs2[j].EndpointID = st.EndpointID
-		}
-		evs = append(evs, evs2...)
+func (h *httpSink) Ingest(ctx context.Context, events []agent.InEvent) error {
+	sc, out, err := postCtx(ctx, "/api/agent/events", h.token, map[string]any{"events": events})
+	if err != nil || sc != 200 {
+		return fmt.Errorf("HTTP %d %s (%v)", sc, out, err)
 	}
+	return nil
+}
 
-	/* live process table → process_create telemetry (works without Sysmon/4688) */
-	var images map[uint32]string
-	if tracker != nil {
-		procs := tracker.Scan()
-		for i := range procs {
-			procs[i].EndpointID = st.EndpointID
-		}
-		evs = append(evs, procs...)
-		images = tracker.Images()
-	}
+func post(path, token string, body any) (int, []byte, error) {
+	return postCtx(context.Background(), path, token, body)
+}
 
-	/* established TCP connections → net_connect telemetry */
-	if conns != nil {
-		nets := conns.Scan(images)
-		for i := range nets {
-			nets[i].EndpointID = st.EndpointID
-		}
-		evs = append(evs, nets...)
+func postCtx(ctx context.Context, path, token string, body any) (int, []byte, error) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return 0, nil, err
 	}
-
-	if len(evs) > 1 {
-		sc, out, err := post("/api/agent/events", st.AgentToken, map[string]any{"events": evs})
-		if err != nil || sc != 200 {
-			log.Printf("ingest: HTTP %d %s (%v)", sc, out, err)
-			return
-		}
-		log.Printf("ingested %d events (1 heartbeat + %d telemetry)", len(evs), len(evs)-1)
-	} else {
-		log.Printf("heartbeat ok (no new event records)")
+	req, err := http.NewRequestWithContext(ctx, "POST", *apiURL+path, bytes.NewReader(b))
+	if err != nil {
+		return 0, nil, err
 	}
-
-	if dirty {
-		if err := st.Save(statePath); err != nil {
-			log.Printf("save state: %v", err)
-		}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	out := new(bytes.Buffer)
+	_, _ = out.ReadFrom(resp.Body)
+	return resp.StatusCode, out.Bytes(), nil
 }

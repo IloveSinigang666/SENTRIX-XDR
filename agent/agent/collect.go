@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"aegis/agent/internal/wel"
+	"aegis/agent/wel"
 )
 
 // InEvent mirrors the API's ingest DTO (server/internal/store EventIn).
