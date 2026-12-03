@@ -6,6 +6,7 @@
 package detect
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -18,11 +19,32 @@ type RuleSpec struct {
 	Threshold *Threshold `json:"threshold,omitempty"`
 }
 
+// Match.Value accepts both JSON strings and numbers — some seeded rules use
+// numeric event IDs; comparisons always use the string form.
 type Match struct {
-	Type  string `json:"type"`
-	Field string `json:"field"`
-	Op    string `json:"op"` // eq | contains | in_iocs
-	Value string `json:"value"`
+	Type  string     `json:"type"`
+	Field string     `json:"field"`
+	Op    string     `json:"op"` // eq | contains | in_iocs
+	Value FlexString `json:"value"`
+}
+
+type FlexString string
+
+func (f *FlexString) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) >= 1 && b[0] == '"' {
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		*f = FlexString(s)
+		return nil
+	}
+	if len(b) >= 1 && (b[0] == '-' || (b[0] >= '0' && b[0] <= '9')) {
+		*f = FlexString(b)
+		return nil
+	}
+	return fmt.Errorf("match.value must be a string or number, got %s", b)
 }
 
 type Threshold struct {
@@ -225,7 +247,7 @@ func (e *Engine) fireMatchRule(ctx context.Context, ruleID, name, sev, mitre str
 		Type:      m.Type,
 		Field:     m.Field,
 		Op:        m.Op,
-		Value:     m.Value,
+		Value:     string(m.Value),
 		Watermark: e.watermark,
 		RuleID:    ruleID,
 		Limit:     20,

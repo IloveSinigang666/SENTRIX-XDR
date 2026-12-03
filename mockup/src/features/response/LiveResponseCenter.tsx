@@ -20,7 +20,7 @@ const KINDS = ['isolate', 'quarantine', 'killproc', 'disableacct'] as const
 
 const KIND_META: Record<string, { label: string; desc: string }> = {
   isolate: { label: 'Network isolation', desc: 'Blocks endpoint traffic — real: Windows Firewall rules, 4h auto-revert.' },
-  quarantine: { label: 'File quarantine', desc: 'Encrypts the file into the Aegis vault (AES-GCM) and removes it from disk.' },
+  quarantine: { label: 'File quarantine', desc: 'Encrypts the file into the Kyo vault (AES-GCM) and removes it from disk.' },
   killproc: { label: 'Terminate process', desc: 'Kills a process after verifying its image path and creation time.' },
   disableacct: { label: 'Disable local account', desc: 'Disables a local account via NetUserSetInfo with admin guards.' },
 }

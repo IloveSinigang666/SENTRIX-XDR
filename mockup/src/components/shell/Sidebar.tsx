@@ -124,7 +124,7 @@ export function Sidebar() {
         {!collapsed && (
           <div className="min-w-0">
             <div className="truncate text-[14px] font-bold leading-tight tracking-tight">
-              Aegis <span className="text-accent">EDR</span>
+              Kyo <span className="text-accent">EDR</span>
             </div>
             <div className="truncate text-[10px] text-fg-subtle">{IS_DESKTOP ? 'this device' : 'BLUE security lab'}</div>
           </div>

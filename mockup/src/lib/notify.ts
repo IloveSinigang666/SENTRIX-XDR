@@ -96,7 +96,7 @@ async function osNotify(title: string) {
       granted = perm === 'granted'
     }
     if (granted) {
-      m.sendNotification({ title, body: 'Click to open the Aegis dashboard' })
+      m.sendNotification({ title, body: 'Click to open the Kyo dashboard' })
     }
   } catch {
     /* plugin unavailable (e.g. web build) — in-app toast already shown */

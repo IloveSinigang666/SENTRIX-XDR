@@ -136,7 +136,7 @@ func installService(opts coreOptions) error {
 	s, err := m.CreateService(ServiceName, exe, mgr.Config{
 		StartType:        mgr.StartAutomatic,
 		DelayedAutoStart: true,
-		DisplayName:      "Aegis EDR",
+		DisplayName:      "Kyo EDR",
 		Description:      "Local control plane: telemetry collection, detection engine and response actions (LocalSystem).",
 	}, runArgs...)
 	if err != nil {

@@ -96,7 +96,7 @@ export function ServiceDown() {
         <div className="px-8 py-9">
           <div className="inline-flex items-center gap-2 rounded-full border border-border bg-bg px-3.5 py-2">
             <Shield size={15} className="text-accent" strokeWidth={2.2} />
-            <span className="text-[13px] font-bold tracking-tight">Aegis <span className="text-accent">EDR</span></span>
+            <span className="text-[13px] font-bold tracking-tight">Kyo <span className="text-accent">EDR</span></span>
           </div>
 
           <div className="mt-6 flex items-start gap-3">
@@ -108,7 +108,7 @@ export function ServiceDown() {
             </span>
             <div>
               <h1 className="text-[19px] font-bold tracking-tight">
-                {checking ? 'Checking the local service…' : entering ? 'Signing you in…' : up ? 'Service is back' : 'Aegis service is not running'}
+                {checking ? 'Checking the local service…' : entering ? 'Signing you in…' : up ? 'Service is back' : 'Kyo service is not running'}
               </h1>
               <p className="mt-1 text-[12px] leading-relaxed text-fg-subtle">
                 {checking
@@ -117,7 +117,7 @@ export function ServiceDown() {
                     ? 'The service is answering — opening your dashboard.'
                     : up
                       ? 'Service detected. Connecting…'
-                      : 'The Aegis control plane answers on \\\\.\\pipe\\aegis-edr-control. It usually starts with Windows — we keep retrying automatically.'}
+                      : 'The Kyo control plane answers on \\\\.\\pipe\\aegis-edr-control. It usually starts with Windows — we keep retrying automatically.'}
               </p>
             </div>
           </div>

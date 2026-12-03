@@ -78,9 +78,9 @@ func SigmaToRule(content string) (name string, severity, mitre string, specJSON 
 				continue
 			}
 		}
-		m = &Match{Type: matchType, Field: field, Op: op, Value: value}
+		m = &Match{Type: matchType, Field: field, Op: op, Value: FlexString(value)}
 		if wantIOCType != "" {
-			m.Value = wantIOCType
+			m.Value = FlexString(wantIOCType)
 		}
 		break
 	}

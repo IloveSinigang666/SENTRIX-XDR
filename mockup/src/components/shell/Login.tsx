@@ -114,7 +114,7 @@ export function LoginPage() {
           {/* brand chip (the "Crextio" pill) */}
           <div className="inline-flex w-fit items-center gap-2 rounded-full border border-border bg-bg px-3.5 py-2">
             <Shield size={15} className="text-accent" strokeWidth={2.2} />
-            <span className="text-[13px] font-bold tracking-tight">Aegis <span className="text-accent">EDR</span></span>
+            <span className="text-[13px] font-bold tracking-tight">Kyo <span className="text-accent">EDR</span></span>
           </div>
 
           <div className="mt-7 text-center">

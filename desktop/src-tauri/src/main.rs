@@ -135,5 +135,5 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![pipe_call, service_status, save_text])
         .run(tauri::generate_context!())
-        .expect("error while running Aegis EDR");
+        .expect("error while running Kyo EDR");
 }

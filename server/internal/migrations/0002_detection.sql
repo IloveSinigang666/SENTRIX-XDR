@@ -51,7 +51,7 @@ CREATE INDEX idx_detections_endpoint ON detections (endpoint_id, ts DESC);
 -- on hosts that can read it). Seeded IOCs mirror the mockup's lab C2.
 INSERT INTO rules (name, format, enabled, severity, mitre, spec, content) VALUES
 ('New service installed', 'sigma', TRUE, 'medium', 'T1543.003',
- '{"match":{"type":"system_event","field":"eventId","op":"eq","value":7045}}',
+ '{"match":{"type":"system_event","field":"eventId","op":"eq","value":"7045"}}',
  'title: New service installed
 id: aegis-7045-service-install
 status: experimental
@@ -103,7 +103,7 @@ tags:
     - attack.t1071.001
 level: critical'),
 ('Log audit cleared', 'sigma', TRUE, 'high', 'T1070.002',
- '{"match":{"type":"security_event","field":"eventId","op":"eq","value":1102}}',
+ '{"match":{"type":"security_event","field":"eventId","op":"eq","value":"1102"}}',
  'title: Security audit log was cleared
 id: aegis-1102-audit-clear
 status: experimental

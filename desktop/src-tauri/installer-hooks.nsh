@@ -5,7 +5,7 @@
 ; reinstall keeps this device's identity and history.
 
 !macro NSIS_HOOK_POSTINSTALL
-  DetailPrint "Installing the Aegis EDR control plane service…"
+  DetailPrint "Installing the Kyo EDR control plane service…"
   nsExec::ExecToLog '"$INSTDIR\resources\aegis-service.exe" svc install'
   Pop $0
   ${If} $0 != 0
@@ -17,7 +17,7 @@
   nsExec::ExecToLog 'sc.exe failure aegis-edr reset= 86400 actions= restart/5000/restart/10000/restart/30000'
   Pop $0
 
-  DetailPrint "Starting the Aegis EDR service…"
+  DetailPrint "Starting the Kyo EDR service…"
   nsExec::ExecToLog 'net.exe start aegis-edr'
   Pop $0
 !macroend
@@ -27,7 +27,7 @@
   nsExec::ExecToLog '"$INSTDIR\resources\aegis-service.exe" svc cleanup'
   Pop $0
 
-  DetailPrint "Stopping the Aegis EDR service…"
+  DetailPrint "Stopping the Kyo EDR service…"
   nsExec::ExecToLog 'net.exe stop aegis-edr'
   Pop $0
 

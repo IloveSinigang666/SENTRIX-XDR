@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Aegis EDR",
+  "productName": "Kyo EDR",
   "version": "0.1.0",
   "identifier": "com.aegis.edr",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Aegis EDR",
+        "title": "Kyo EDR",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,
