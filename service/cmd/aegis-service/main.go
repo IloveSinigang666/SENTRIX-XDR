@@ -22,6 +22,7 @@ import (
 	"aegis/agent/agent"
 	"aegis/internal/api"
 	"aegis/internal/config"
+	"aegis/internal/detect"
 	"aegis/service/internal/bridge"
 	"aegis/service/internal/collector"
 	apisvc "aegis/service/internal/api"
@@ -131,11 +132,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	/* detection engine: evaluates rules + IOCs every 10s, and immediately
+	   after each collector ingest */
+	engine := detect.New(db)
+	engine.Start(ctx, 10*time.Second)
+
 	/* telemetry collection (real Windows Event Log + proc/net snapshots) */
 	if *noCollect {
 		log.Printf("telemetry collection disabled (-no-collect)")
 	} else {
 		col := collector.New(db, endpoint, facts, *interval)
+		col.AfterIngest = engine.Poke
 		local.Collector = col
 		go func() {
 			if err := col.Start(ctx); err != nil {

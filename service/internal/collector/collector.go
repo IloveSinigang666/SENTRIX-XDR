@@ -20,6 +20,10 @@ type Collector struct {
 	interval  time.Duration
 	Once      bool // run a single cycle (diagnostics/tests)
 	bookmarks map[string]uint64
+
+	// AfterIngest, when set, is called after each batch lands (the service
+	// uses it to wake the detection engine immediately).
+	AfterIngest func()
 }
 
 // New builds the collector for the local endpoint and restores the persisted
@@ -41,7 +45,7 @@ func (c *Collector) Start(ctx context.Context) error {
 		return err
 	}
 
-	sink := &sqliteSink{db: c.db, endpointID: c.endpoint.ID}
+	sink := &sqliteSink{db: c.db, endpointID: c.endpoint.ID, afterIngest: c.AfterIngest}
 	opts := agent.Options{
 		Interval: c.interval,
 		Backfill: 50, // first run per channel: keep the 50 most recent records
@@ -63,8 +67,9 @@ func (c *Collector) Start(ctx context.Context) error {
 // sqliteSink writes telemetry straight into the local store with
 // is_synthetic=false — real telemetry per the locked decision.
 type sqliteSink struct {
-	db         *store.DB
-	endpointID string
+	db          *store.DB
+	endpointID  string
+	afterIngest func()
 }
 
 func (s *sqliteSink) Heartbeat(ctx context.Context, m agent.Metrics, version string) error {
@@ -98,6 +103,9 @@ func (s *sqliteSink) Ingest(ctx context.Context, events []agent.InEvent) error {
 		})
 	}
 	_, err := s.db.CreateEvents(ctx, in, false)
+	if err == nil && s.afterIngest != nil {
+		s.afterIngest()
+	}
 	return err
 }
 

@@ -63,7 +63,7 @@ func main() {
 	/* Phase 3: detection engine — evaluates rules + IOCs every 20s. */
 	engineCtx, engineCancel := context.WithCancel(context.Background())
 	defer engineCancel()
-	detect.New(pool).Start(engineCtx, 20*time.Second)
+	detect.New(st).Start(engineCtx, 20*time.Second)
 
 	go func() {
 		log.Printf("aegis-api listening on :%s (db ok, migrations applied)", cfg.Port)

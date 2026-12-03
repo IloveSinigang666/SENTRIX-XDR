@@ -143,11 +143,17 @@ func (s *DB) CorrelateDetections(ctx context.Context) (created, joined int, err 
 			for _, id := range detIDs {
 				seen[id] = true
 			}
+			changed := false
 			for _, it := range items {
 				if !seen[it.detID] {
 					detIDs = append(detIDs, it.detID)
 					seen[it.detID] = true
+					changed = true
 				}
+			}
+			if !changed {
+				joined++ // already a member; nothing to write
+				continue
 			}
 			merged, _ := json.Marshal(detIDs)
 			if _, err := s.sql.ExecContext(ctx,

@@ -1,0 +1,174 @@
+package store
+
+// Postgres implementation of the detect.EngineStore interface. The engine
+// (aegis/internal/detect) owns the evaluation logic; this file owns the SQL.
+
+import (
+	"context"
+	"time"
+
+	"aegis/internal/detect"
+)
+
+var _ detect.EngineStore = (*Store)(nil)
+
+func (s *Store) MaxEventTS(ctx context.Context) (*time.Time, error) {
+	var maxTS *time.Time
+	err := s.Pool.QueryRow(ctx, `SELECT max(ts) FROM events`).Scan(&maxTS)
+	return maxTS, err
+}
+
+func (s *Store) EnabledRules(ctx context.Context) ([]detect.RuleRow, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT id, severity, mitre, name, spec FROM rules WHERE enabled`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []detect.RuleRow
+	for rows.Next() {
+		var r detect.RuleRow
+		if err := rows.Scan(&r.ID, &r.Sev, &r.Mitre, &r.Name, &r.Spec); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) MatchEvents(ctx context.Context, q detect.MatchQuery) ([]detect.EventHit, error) {
+	if q.Op != "eq" && q.Op != "contains" && q.Op != "in_iocs" {
+		return nil, nil
+	}
+	valueSQL := q.Value
+	if q.Op == "contains" {
+		valueSQL = "%" + q.Value + "%"
+	}
+
+	fieldExpr := "e.payload->>" + pgQuote(q.Field)
+	if q.Field == "eventId" || q.Field == "EventID" {
+		fieldExpr = "COALESCE(e.payload->>'eventId', e.payload->>'EventID')"
+	}
+
+	var rowsSQL string
+	var args []any
+	if q.Op == "in_iocs" {
+		// Join event field against the IOC list of the given type.
+		rowsSQL = `SELECT e.endpoint_id, e.ts, e.payload
+			FROM events e JOIN iocs i ON i.type = $1 AND i.value = ` + fieldExpr + `
+			WHERE e.type = $2 AND e.ts > $3
+			  AND NOT EXISTS (SELECT 1 FROM detections d
+			      WHERE d.rule_id = $4 AND d.endpoint_id = e.endpoint_id
+			        AND d.status IN ('new','in_progress'))
+			LIMIT 20`
+		args = []any{q.Value, q.Type, q.Watermark, q.RuleID}
+	} else {
+		opSQL := map[string]string{"eq": "=", "contains": "ILIKE"}[q.Op]
+		rowsSQL = `SELECT e.endpoint_id, e.ts, e.payload
+			FROM events e
+			WHERE e.type = $1 AND ` + fieldExpr + ` ` + opSQL + ` $2 AND e.ts > $3
+			  AND NOT EXISTS (SELECT 1 FROM detections d
+			      WHERE d.rule_id = $4 AND d.endpoint_id = e.endpoint_id
+			        AND d.status IN ('new','in_progress'))
+			LIMIT 20`
+		args = []any{q.Type, valueSQL, q.Watermark, q.RuleID}
+	}
+
+	rows, err := s.Pool.Query(ctx, rowsSQL, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []detect.EventHit
+	for rows.Next() {
+		var h detect.EventHit
+		if err := rows.Scan(&h.EndpointID, &h.TS, &h.Payload); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ThresholdBursts(ctx context.Context, q detect.ThresholdQuery) ([]detect.EndpointCount, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT e.endpoint_id, count(*)
+		FROM events e
+		WHERE e.ingested_at > $1
+		  AND NOT EXISTS (SELECT 1 FROM detections d
+		      WHERE d.rule_id = $2 AND d.endpoint_id = e.endpoint_id
+		        AND d.status IN ('new','in_progress'))
+		GROUP BY e.endpoint_id HAVING count(*) >= $3 LIMIT $4`,
+		q.Since, q.RuleID, q.Count, q.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []detect.EndpointCount
+	for rows.Next() {
+		var h detect.EndpointCount
+		if err := rows.Scan(&h.EndpointID, &h.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) IocNetHits(ctx context.Context, watermark time.Time) ([]detect.IocHit, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT e.endpoint_id, i.value, i.verdict, i.confidence, e.ts, e.payload
+		FROM events e JOIN iocs i ON i.type = 'ip' AND i.value = e.payload->>'DestinationIp'
+		WHERE e.type = 'net_connect' AND e.ts > $1
+		  AND NOT EXISTS (SELECT 1 FROM detections d
+		      WHERE d.title = 'IOC match: outbound connection'
+		        AND d.endpoint_id = e.endpoint_id AND d.status IN ('new','in_progress'))
+		LIMIT 20`, watermark)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []detect.IocHit
+	for rows.Next() {
+		var h detect.IocHit
+		if err := rows.Scan(&h.EndpointID, &h.Value, &h.Verdict, &h.Confidence, &h.TS, &h.Payload); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) InsertDetection(ctx context.Context, d detect.DetectionInsert) error {
+	_, err := s.Pool.Exec(ctx, `INSERT INTO detections
+		(rule_id, endpoint_id, sev, confidence, title, description, evidence, mitre)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		d.RuleID, d.EndpointID, d.Sev, d.Confidence, d.Title, d.Description, d.Evidence, d.Mitre)
+	return err
+}
+
+func (s *Store) BumpRuleHits(ctx context.Context, ruleID string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE rules SET hits_7d = hits_7d + 1, last_hit = now() WHERE id = $1`, ruleID)
+	return err
+}
+
+// RescoreRisk recomputes endpoint risk from open detections.
+func (s *Store) RescoreRisk(ctx context.Context) error {
+	if _, err := s.Pool.Exec(ctx, `WITH open AS (
+		SELECT endpoint_id,
+		       40 * count(*) FILTER (WHERE sev = 'critical')
+		     + 25 * count(*) FILTER (WHERE sev = 'high')
+		     + 10 * count(*) FILTER (WHERE sev = 'medium')
+		     +  5 * count(*) FILTER (WHERE sev = 'low') AS pts
+		FROM detections WHERE status IN ('new','in_progress','contained') GROUP BY endpoint_id
+	)
+	UPDATE endpoints SET risk = LEAST(100, COALESCE(pts, 0))
+	FROM open WHERE endpoints.id = open.endpoint_id`); err != nil {
+		return err
+	}
+	// endpoints whose detections all closed decay back toward 0
+	_, err := s.Pool.Exec(ctx, `UPDATE endpoints SET risk = 0
+		WHERE risk > 0 AND NOT EXISTS (
+			SELECT 1 FROM detections d WHERE d.endpoint_id = endpoints.id
+			  AND d.status IN ('new','in_progress','contained'))`)
+	return err
+}
+
+func pgQuote(s string) string { return "'" + s + "'" }
