@@ -42,7 +42,8 @@
     "resources": ["resources/aegis-service.exe", "resources/aegis-action.exe"],
     "windows": {
       "nsis": {
-        "installMode": "perMachine"
+        "installMode": "perMachine",
+        "installerHooks": "./installer-hooks.nsh"
       }
     }
   }

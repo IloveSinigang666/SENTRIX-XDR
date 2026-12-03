@@ -3,6 +3,12 @@
 // shared agent loop, evaluates detections, executes approved response
 // actions and serves the dashboard API over a named pipe — it never opens
 // a TCP socket.
+//
+// Modes:
+//   - console (default): runs in the foreground as the logged-in user;
+//     destructive actions route through the elevated aegis-action helper.
+//   - `svc run`: LocalSystem service installed by `svc install` / the NSIS
+//     hook; actions run directly (SYSTEM token is elevated).
 package main
 
 import (
@@ -34,18 +40,63 @@ import (
 
 const version = "0.1.0"
 
-func main() {
-	dbPath := flag.String("db", "", `SQLite database path (default %ProgramData%\AegisEDR\aegis.db)`)
-	pipeName := flag.String("pipe", `\\.\pipe\aegis-edr-control`, "named pipe path")
-	console := flag.Bool("console", false, "run in the foreground (default; service mode lands in Phase 6)")
-	noCollect := flag.Bool("no-collect", false, "disable telemetry collection (diagnostics)")
-	retentionDays := flag.Int("retention-days", 14, "delete events older than this many days (0 disables)")
-	retentionGB := flag.Int("retention-gb", 2, "database size cap in GiB (0 disables)")
-	interval := flag.Duration("interval", 15*time.Second, "telemetry collection interval")
-	helperPath := flag.String("helper", "", "path to aegis-action.exe (default: same directory)")
-	flag.Parse()
+/* flags (registered on CommandLine; the svc subcommand re-parses os.Args) */
 
-	path := *dbPath
+var (
+	dbPath        = flag.String("db", "", `SQLite database path (default %ProgramData%\AegisEDR\aegis.db)`)
+	pipeFlag      = flag.String("pipe", `\\.\pipe\aegis-edr-control`, "named pipe path")
+	consoleFlag   = flag.Bool("console", false, "silence the console-mode notice")
+	noCollect     = flag.Bool("no-collect", false, "disable telemetry collection (diagnostics)")
+	retentionDays = flag.Int("retention-days", 14, "delete events older than this many days (0 disables)")
+	retentionGB   = flag.Int("retention-gb", 2, "database size cap in GiB (0 disables)")
+	collectEvery  = flag.Duration("interval", 15*time.Second, "telemetry collection interval")
+	helperPath    = flag.String("helper", "", "path to aegis-action.exe (default: same directory)")
+)
+
+func optionsFromFlags() coreOptions {
+	return coreOptions{
+		dbPath:        *dbPath,
+		pipeName:      *pipeFlag,
+		noCollect:     *noCollect,
+		retentionDays: *retentionDays,
+		retentionGB:   *retentionGB,
+		interval:      *collectEvery,
+		helperPath:    *helperPath,
+	}
+}
+
+func main() {
+	// `aegis-service svc <install|uninstall|run|debug|cleanup>` manages the
+	// Windows service; everything else is the console control plane.
+	if len(os.Args) >= 2 && os.Args[1] == "svc" {
+		log.SetFlags(log.LstdFlags | log.Lmsgprefix)
+		log.SetPrefix("aegis-service: ")
+		runSvc(os.Args[2:])
+		return
+	}
+
+	flag.Parse()
+	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
+	log.SetPrefix("aegis-service: ")
+	if !*consoleFlag {
+		log.Printf("console mode; install as a service with: aegis-service svc install")
+	}
+
+	if err := runCore(signalContext(), optionsFromFlags()); err != nil {
+		log.Fatalf("core: %v", err)
+	}
+}
+
+func signalContext() context.Context {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	_ = stop // the returned ctx is cancelled on signal; stop runs at exit
+	return ctx
+}
+
+// runCore is the whole control plane: store, identity, API-over-pipe,
+// collector, detection engine, response engine, retention.
+func runCore(ctx context.Context, opts coreOptions) error {
+	path := opts.dbPath
 	if path == "" {
 		base := os.Getenv("ProgramData")
 		if base == "" {
@@ -55,15 +106,9 @@ func main() {
 	}
 	vaultDir := filepath.Join(filepath.Dir(path), "vault")
 
-	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
-	log.SetPrefix("aegis-service: ")
-	if !*console {
-		log.Printf("starting (console output); pass -console to silence this notice")
-	}
-
 	db, err := store.Open(path)
 	if err != nil {
-		log.Fatalf("open store: %v", err)
+		return fmt.Errorf("open store: %w", err)
 	}
 	defer db.Close()
 
@@ -80,9 +125,9 @@ func main() {
 		IP:        agent.LocalIP(),
 	}
 
-	user, endpoint, err := db.EnsureLocalIdentity(context.Background(), facts)
+	user, endpoint, err := db.EnsureLocalIdentity(ctx, facts)
 	if err != nil {
-		log.Fatalf("bootstrap identity: %v", err)
+		return fmt.Errorf("bootstrap identity: %w", err)
 	}
 
 	// Per-boot secrets: nothing about them needs to outlive the process. The
@@ -90,19 +135,18 @@ func main() {
 	// survive restarts without persisted keys.
 	secret, err := randomToken(32)
 	if err != nil {
-		log.Fatalf("generate session secret: %v", err)
+		return fmt.Errorf("generate session secret: %w", err)
 	}
 	ingest, err := randomToken(32)
 	if err != nil {
-		log.Fatalf("generate ingest token: %v", err)
+		return fmt.Errorf("generate ingest token: %w", err)
 	}
 
 	/* response engine: real actions, direct when elevated (installed
 	   service = LocalSystem), via the UAC helper when console/unelevated */
-	helperExe := *helperPath
+	helperExe := opts.helperPath
 	if helperExe == "" {
-		exe, err := os.Executable()
-		if err == nil {
+		if exe, err := os.Executable(); err == nil {
 			helperExe = filepath.Join(filepath.Dir(exe), "aegis-action.exe")
 		} else {
 			helperExe = filepath.Join(filepath.Dir(path), "aegis-action.exe")
@@ -127,18 +171,18 @@ func main() {
 		DB:      db,
 		Started: time.Now(),
 		Version: version,
-		RestoreItem: func(ctx context.Context, item store.QuarantineItem) error {
-			return engine.Restore(ctx, item.VaultPath, item.OriginalPath)
+		RestoreItem: func(rctx context.Context, item store.QuarantineItem) error {
+			return engine.Restore(rctx, item.VaultPath, item.OriginalPath)
 		},
-		DiscardItem: func(ctx context.Context, item store.QuarantineItem) error {
-			return engine.Discard(ctx, item.VaultPath)
+		DiscardItem: func(rctx context.Context, item store.QuarantineItem) error {
+			return engine.Discard(rctx, item.VaultPath)
 		},
 	}
 
 	// Every pipe request carries a just-minted JWT for the local user, so the
 	// existing requireAuth/requireRole middleware applies unchanged. The
 	// desktop app is single-user (admin); per-caller roles arrive with the
-	// elevated-helper work in Phase 6.
+	// elevated-helper hardening in Phase 6.
 	bearer := func() string {
 		token, err := server.IssueToken(user)
 		if err != nil {
@@ -148,14 +192,15 @@ func main() {
 		return "Bearer " + token
 	}
 
-	srv, err := pipe.Listen(*pipeName, bridge.HTTP(local, bearer))
+	srv, err := pipe.Listen(opts.pipeName, bridge.HTTP(local, bearer))
 	if err != nil {
-		log.Fatalf("pipe listen: %v", err)
+		return fmt.Errorf("pipe listen: %w", err)
 	}
 	defer srv.Close()
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
 
 	/* detection engine: evaluates rules + IOCs every 10s, and immediately
 	   after each collector ingest */
@@ -163,10 +208,10 @@ func main() {
 	detector.Start(ctx, 10*time.Second)
 
 	/* telemetry collection (real Windows Event Log + proc/net snapshots) */
-	if *noCollect {
+	if opts.noCollect {
 		log.Printf("telemetry collection disabled (-no-collect)")
 	} else {
-		col := collector.New(db, endpoint, facts, *interval)
+		col := collector.New(db, endpoint, facts, opts.interval)
 		col.AfterIngest = detector.Poke
 		local.Collector = col
 		go func() {
@@ -174,7 +219,7 @@ func main() {
 				log.Printf("collector stopped with error: %v", err)
 			}
 		}()
-		log.Printf("telemetry collection running (interval %s)", *interval)
+		log.Printf("telemetry collection running (interval %s)", opts.interval)
 	}
 
 	/* isolation auto-revert: expired containment windows lift on start and
@@ -188,13 +233,14 @@ func main() {
 
 	/* retention: age prune every 10 min, size prune + checkpoint with it,
 	   weekly VACUUM to reclaim file space */
-	go retentionLoop(ctx, db, *retentionDays, *retentionGB)
+	go retentionLoop(ctx, db, opts.retentionDays, opts.retentionGB)
 
 	log.Printf("v%s ready · pipe %s · db %s · host %s", version, srv.Addr(), path, endpoint.Hostname)
-	if err := srv.Serve(); err != nil {
-		log.Fatalf("pipe serve: %v", err)
+	if err := srv.Serve(); err != nil && ctx.Err() == nil {
+		return fmt.Errorf("pipe serve: %w", err)
 	}
 	log.Printf("stopped")
+	return nil
 }
 
 // isolationWatch lifts expired containment windows (4h auto-revert).
@@ -287,3 +333,5 @@ func randomToken(n int) (string, error) {
 	}
 	return hex.EncodeToString(raw), nil
 }
+
+func dirOf(path string) string { return filepath.Dir(path) }
