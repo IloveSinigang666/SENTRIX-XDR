@@ -215,7 +215,28 @@ func (s *DB) HasOpenDetection(ctx context.Context, ruleID, endpointID string) (b
 	return true, nil
 }
 
-func (s *DB) InsertDetection(ctx context.Context, d detect.DetectionInsert) error {
+// DetectionDetailByID adapts the full Detection DTO to the lean view the
+// webhook envelope builder uses.
+func (s *DB) DetectionDetailByID(ctx context.Context, id string) (detect.DetectionDetail, error) {
+	d, err := s.DetectionByID(ctx, id)
+	if err != nil {
+		return detect.DetectionDetail{}, err
+	}
+	return detect.DetectionDetail{
+		ID:          d.ID,
+		Title:       d.Title,
+		Description: d.Description,
+		Sev:         d.Sev,
+		Confidence:  d.Confidence,
+		Mitre:       d.Mitre,
+		TS:          d.TS,
+		Hostname:    d.Hostname,
+		Status:      d.Status,
+		Evidence:    string(d.Evidence),
+	}, nil
+}
+
+func (s *DB) InsertDetection(ctx context.Context, d detect.DetectionInsert) (string, error) {
 	now := Now()
 	id := uuid.NewString()
 	var ruleArg any
@@ -226,7 +247,10 @@ func (s *DB) InsertDetection(ctx context.Context, d detect.DetectionInsert) erro
 		(id, rule_id, endpoint_id, sev, confidence, title, description, evidence, mitre, ts, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, ruleArg, d.EndpointID, d.Sev, d.Confidence, d.Title, d.Description, string(d.Evidence), d.Mitre, now, now)
-	return err
+	if err != nil {
+		return "", err
+	}
+	return id, nil
 }
 
 func (s *DB) BumpRuleHits(ctx context.Context, ruleID string) error {

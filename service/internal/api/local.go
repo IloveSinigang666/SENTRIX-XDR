@@ -75,6 +75,9 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(path, "/test") && strings.HasPrefix(path, "/api/intel/keys/") && r.Method == http.MethodPost:
 		l.intelKeyTest(w, r)
 		return
+	case strings.HasSuffix(path, "/test") && strings.HasPrefix(path, "/api/webhooks/") && r.Method == http.MethodPost:
+		l.webhookTest(w, r)
+		return
 	}
 	l.Lab.ServeHTTP(w, r)
 }
@@ -252,6 +255,18 @@ func (l *Local) processesLive(w http.ResponseWriter, r *http.Request) {
 		"total":      len(items),
 		"capturedAt": time.Now().UTC().Format(time.RFC3339),
 	})
+}
+
+// webhookTest fires a signed sample payload at one configured webhook — the
+// end-to-end check for the SOAR integration (receiver + secret + URL).
+func (l *Local) webhookTest(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/webhooks/"), "/test")
+	code, err := l.DB.TestWebhook(r.Context(), id)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "status": code, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": code})
 }
 
 func (l *Local) quarantineList(w http.ResponseWriter, r *http.Request) {

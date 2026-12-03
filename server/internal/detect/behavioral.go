@@ -208,7 +208,7 @@ func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit) er
 			"connection": map[string]any{"destination": dest, "port": port},
 			"observedAt": c.TS.UTC().Format(time.RFC3339),
 		})
-		if err := e.st.InsertDetection(ctx, DetectionInsert{
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
 			RuleID:      strPtr(BuiltinUnsignedNet),
 			EndpointID:  c.EndpointID,
 			Sev:         meta.sev,
@@ -217,12 +217,14 @@ func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit) er
 			Description: fmt.Sprintf("%s (unsigned, pid %s) established a connection to %s:%s — typical of a reverse shell or downloader calling home.", baseName(proc.image), proc.pid, dest, port),
 			Evidence:    evidence,
 			Mitre:       meta.mitre,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
 		if err := e.st.BumpRuleHits(ctx, BuiltinUnsignedNet); err != nil {
 			return err
 		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": c.EndpointID, "sev": meta.sev})
 		log.Printf("detect: %s — unsigned %s (pid %s) -> %s:%s", meta.title, baseName(proc.image), proc.pid, dest, port)
 		fired[dedupKey] = true
 	}
@@ -258,7 +260,7 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit) error {
 			"process":    map[string]any{"pid": pid, "image": path, "user": strField(m, "User", "SubjectUserName")},
 			"observedAt": p.TS.UTC().Format(time.RFC3339),
 		})
-		if err := e.st.InsertDetection(ctx, DetectionInsert{
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
 			RuleID:      strPtr(BuiltinUserPathExec),
 			EndpointID:  p.EndpointID,
 			Sev:         meta.sev,
@@ -267,12 +269,14 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit) error {
 			Description: fmt.Sprintf("%s was launched from a user-writable location — a common dropper/stager pattern for payload delivery.", path),
 			Evidence:    evidence,
 			Mitre:       meta.mitre,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
 		if err := e.st.BumpRuleHits(ctx, BuiltinUserPathExec); err != nil {
 			return err
 		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": p.EndpointID, "sev": meta.sev})
 		log.Printf("detect: %s — %s (pid %s)", meta.title, path, pid)
 		fired[p.EndpointID] = true
 	}
@@ -320,7 +324,7 @@ func (e *Engine) detCmdline(ctx context.Context, procs []EventHit) error {
 			"pattern":    matched,
 			"observedAt": p.TS.UTC().Format(time.RFC3339),
 		})
-		if err := e.st.InsertDetection(ctx, DetectionInsert{
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
 			RuleID:      strPtr(BuiltinSuspCmdline),
 			EndpointID:  p.EndpointID,
 			Sev:         meta.sev,
@@ -329,12 +333,14 @@ func (e *Engine) detCmdline(ctx context.Context, procs []EventHit) error {
 			Description: fmt.Sprintf("Command line on %s matched a known malicious pattern: %s", baseName(image), truncateStr(cmd, 200)),
 			Evidence:    evidence,
 			Mitre:       meta.mitre,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
 		if err := e.st.BumpRuleHits(ctx, BuiltinSuspCmdline); err != nil {
 			return err
 		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": p.EndpointID, "sev": meta.sev})
 		log.Printf("detect: %s — %s (pid %s)", meta.title, baseName(image), pid)
 		fired[p.EndpointID] = true
 	}

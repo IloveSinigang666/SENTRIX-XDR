@@ -173,12 +173,34 @@ func (s *Store) HasOpenDetection(ctx context.Context, ruleID, endpointID string)
 	return err == nil, err
 }
 
-func (s *Store) InsertDetection(ctx context.Context, d detect.DetectionInsert) error {
-	_, err := s.Pool.Exec(ctx, `INSERT INTO detections
+// DetectionDetailByID adapts the full Detection DTO to the lean view the
+// webhook envelope builder uses.
+func (s *Store) DetectionDetailByID(ctx context.Context, id string) (detect.DetectionDetail, error) {
+	d, err := s.DetectionByID(ctx, id)
+	if err != nil {
+		return detect.DetectionDetail{}, err
+	}
+	return detect.DetectionDetail{
+		ID:          d.ID,
+		Title:       d.Title,
+		Description: d.Description,
+		Sev:         d.Sev,
+		Confidence:  d.Confidence,
+		Mitre:       d.Mitre,
+		TS:          d.TS,
+		Hostname:    d.Hostname,
+		Status:      d.Status,
+		Evidence:    string(d.Evidence),
+	}, nil
+}
+
+func (s *Store) InsertDetection(ctx context.Context, d detect.DetectionInsert) (string, error) {
+	var id string
+	err := s.Pool.QueryRow(ctx, `INSERT INTO detections
 		(rule_id, endpoint_id, sev, confidence, title, description, evidence, mitre)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		d.RuleID, d.EndpointID, d.Sev, d.Confidence, d.Title, d.Description, d.Evidence, d.Mitre)
-	return err
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+		d.RuleID, d.EndpointID, d.Sev, d.Confidence, d.Title, d.Description, d.Evidence, d.Mitre).Scan(&id)
+	return id, err
 }
 
 func (s *Store) BumpRuleHits(ctx context.Context, ruleID string) error {

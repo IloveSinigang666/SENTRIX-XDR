@@ -3,8 +3,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Bell, Check, Eye, EyeOff, KeyRound, Loader2, Moon, Palette, Plus, Save, ShieldCheck,
-  SlidersHorizontal, Sun, UserRound, Users, X,
+  Bell, Check, Eye, EyeOff, KeyRound, Link2, Loader2, Moon, Palette, Plus, Save, ShieldCheck,
+  SlidersHorizontal, Sun, Trash2, UserRound, Users, X,
 } from 'lucide-react'
 import { liveApi, type LiveIntelKeyStatus, type LiveUser } from '../../lib/liveApi'
 import { useUi, currentDataMode } from '../../stores/ui'
@@ -201,6 +201,153 @@ function IntelKeysCard() {
   )
 }
 
+/* SOAR / webhook integration card: high and critical detections are pushed
+   (HMAC-SHA256 signed, X-Aegis-Signature) to the configured URL. The receiver
+   contract matches SOAR's ingest normalizer (sev / mitre / hostname keys). */
+function WebhooksCard() {
+  const pushToast = useUi((s) => s.pushToast)
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['live-webhooks'],
+    queryFn: liveApi.webhooks,
+    retry: 1,
+  })
+  const items = data?.items ?? []
+
+  const [url, setUrl] = useState('')
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [testing, setTesting] = useState<string | null>(null)
+  const [results, setResults] = useState<Record<string, { ok: boolean; msg: string }>>({})
+
+  const add = async () => {
+    if (!url.trim().startsWith('http')) {
+      pushToast('err', 'Invalid URL', 'The webhook URL must start with http(s)://')
+      return
+    }
+    setBusy(true)
+    try {
+      await liveApi.createWebhook(url.trim(), secret.trim(), 'detections')
+      pushToast('ok', 'Webhook added', 'High and critical detections will be pushed (signed)')
+      setUrl(''); setSecret('')
+      await refetch()
+    } catch (e) {
+      pushToast('err', 'Add failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async (id: string) => {
+    try {
+      await liveApi.deleteWebhook(id)
+      pushToast('info', 'Webhook removed', 'Detections will no longer be pushed there')
+      await refetch()
+    } catch (e) {
+      pushToast('err', 'Delete failed', e instanceof Error ? e.message : 'unknown error')
+    }
+  }
+
+  const test = async (id: string) => {
+    setTesting(id); setResults((r) => ({ ...r, [id]: { ok: false, msg: 'sending…' } }))
+    try {
+      const out = await liveApi.testWebhook(id)
+      setResults((r) => ({
+        ...r,
+        [id]: out.ok
+          ? { ok: true, msg: `Delivered (HTTP ${out.status ?? 200}) — check your SOAR for the test event` }
+          : { ok: false, msg: out.error ?? `rejected (HTTP ${out.status ?? '?'})` },
+      }))
+    } catch (e) {
+      setResults((r) => ({ ...r, [id]: { ok: false, msg: e instanceof Error ? e.message : 'unknown error' } }))
+    } finally {
+      setTesting(null)
+    }
+  }
+
+  return (
+    <div className="mt-3 grid grid-cols-12 gap-3">
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-7">
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><Link2 size={13} /> Webhook destinations</div>
+        <p className="mt-0.5 text-[11px] text-fg-subtle">
+          High and critical detections are pushed here, signed with HMAC-SHA256
+          (header <Mono>X-Aegis-Signature</Mono>).
+        </p>
+
+        <div className="mt-3 space-y-2.5">
+          {items.map((w) => (
+            <div key={w.id} className="rounded-lg border border-border bg-bg p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 break-all font-mono text-[11px] text-fg">{w.url}</span>
+                <GenericPill className="pill-progress">{w.kind}</GenericPill>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-fg-subtle">
+                <span>fires: {w.fireCount}</span>
+                {w.lastCode != null && <span>· last HTTP {w.lastCode}</span>}
+                {w.lastFire && <span>· {ago(new Date(w.lastFire).getTime())}</span>}
+                <span className="ml-auto flex flex-none gap-1">
+                  <Button size="sm" variant="ghost" disabled={testing === w.id} onClick={() => void test(w.id)}>
+                    {testing === w.id ? <Loader2 size={12} className="animate-spin" /> : <Link2 size={12} />} Test
+                  </Button>
+                  <Button size="sm" variant="ghost" className="!text-err hover:!bg-err/10" onClick={() => void remove(w.id)}>
+                    <Trash2 size={12} /> Remove
+                  </Button>
+                </span>
+              </div>
+              {results[w.id] && (
+                <div className={cn('mt-2 rounded-md px-2 py-1 text-[10.5px] font-medium',
+                  results[w.id].ok ? 'bg-ok/10 text-ok' : 'bg-err/10 text-err')}>
+                  {results[w.id].ok ? '✓ ' : '✗ '}{results[w.id].msg}
+                </div>
+              )}
+            </div>
+          ))}
+          {items.length === 0 && !isLoading && (
+            <EmptyState title="No webhook configured" sub="Add your SOAR ingest URL to stream detections." icon={<Link2 size={16} />} />
+          )}
+        </div>
+
+        <div className="mt-3 rounded-lg border border-border bg-bg p-3">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Field label="Ingest URL">
+              <input className={inputCls} placeholder="http://localhost:8080/api/v1/ingest/webhook/aegis-edr"
+                value={url} onChange={(e) => setUrl(e.target.value)} />
+            </Field>
+            <Field label="Shared secret (HMAC)" hint="The ingest source's secret — shown once when created in SOAR">
+              <input className={inputCls} type="password" placeholder="secret" value={secret}
+                onChange={(e) => setSecret(e.target.value)} autoComplete="off" />
+            </Field>
+          </div>
+          <Button size="sm" variant="primary" className="mt-2" disabled={busy || !url.trim()} onClick={() => void add()}>
+            {busy ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />} Add webhook
+          </Button>
+        </div>
+      </div>
+
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-5">
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><ShieldCheck size={13} /> Wire it to SOAR</div>
+        <ol className="mt-2 space-y-2">
+          {[
+            'In SOAR: Integrations → webhook sources → create a source named aegis-edr.',
+            'Copy the HMAC secret it shows once.',
+            'Paste the secret + the ingest URL here (http://<soar-host>:8080/api/v1/ingest/webhook/aegis-edr).',
+            'Press Test — a signed sample event lands in SOAR as an alert.',
+            'From now on every high/critical detection streams to SOAR, and your EDR Containment playbook can auto-trigger.',
+          ].map((t, i) => (
+            <li key={i} className="flex items-start gap-2 text-[11px] leading-snug text-fg-muted">
+              <span className="mt-px flex h-4 w-4 flex-none items-center justify-center rounded-full bg-panel-2 font-mono text-[9px] text-fg-subtle">{i + 1}</span>{t}
+            </li>
+          ))}
+        </ol>
+        <div className="mt-3 rounded-lg border border-dashed border-border p-2.5 text-[10px] leading-snug text-fg-subtle">
+          Deliveries are signed with HMAC-SHA256 over the raw body. SOAR verifies the
+          signature (X-Aegis-Signature), normalizes the payload (sev / mitre / hostname)
+          into an alert, and fan-out starts matching playbooks automatically.
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function loadPrefs(): NotifPrefs {
   try {
     const raw = localStorage.getItem('aegis-live-notifications')
@@ -240,6 +387,7 @@ export function LiveSettings() {
     { id: 'notifications', label: 'Notifications' },
     { id: 'defaults', label: 'Detection defaults' },
     ...(IS_DESKTOP ? [{ id: 'intel', label: 'Threat Intel keys' }] : []),
+    ...(IS_DESKTOP ? [{ id: 'integrations', label: 'Integrations' }] : []),
     { id: 'users', label: 'Users & RBAC', count: isAdmin ? users.length : undefined },
   ]
 
@@ -486,6 +634,8 @@ export function LiveSettings() {
       )}
 
       {tab === 'intel' && IS_DESKTOP && <IntelKeysCard />}
+
+      {tab === 'integrations' && IS_DESKTOP && <WebhooksCard />}
 
       {tab === 'users' && (
         <div className="mt-3 grid grid-cols-12 gap-3">

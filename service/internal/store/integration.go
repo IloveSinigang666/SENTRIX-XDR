@@ -10,8 +10,10 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -203,6 +205,66 @@ func (s *DB) DeleteWebhook(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (s *DB) WebhookByID(ctx context.Context, id string) (Webhook, error) {
+	var w Webhook
+	err := s.sql.QueryRowContext(ctx, `SELECT id, url, secret, kind, active, last_fire, last_code, fire_count
+		FROM webhooks WHERE id = ?`, id).
+		Scan(&w.ID, &w.URL, &w.Secret, &w.Kind, &w.Active, &w.LastFire, &w.LastCode, &w.FireCount)
+	if errors.Is(err, sql.ErrNoRows) {
+		return w, ErrNotFound
+	}
+	return w, err
+}
+
+// TestWebhook posts a sample detection payload to one webhook (signed exactly
+// like real deliveries) and records the attempt. Returns the HTTP status.
+func (s *DB) TestWebhook(ctx context.Context, id string) (int, error) {
+	w, err := s.WebhookByID(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	payload, err := json.Marshal(map[string]any{
+		"kind": "test",
+		"at":   time.Now().UTC().Format(time.RFC3339),
+		"data": []map[string]any{{
+			"id":        "test-" + w.ID[:8],
+			"title":     "Kyo EDR webhook test",
+			"sev":       "info",
+			"hostname":  "this-device",
+			"timestamp": time.Now().UTC().Format(time.RFC3339),
+			"message":   "If you can read this in your SOAR, the EDR integration is wired correctly.",
+		}},
+	})
+	if err != nil {
+		return 0, err
+	}
+	client := &http.Client{Timeout: 8 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(payload))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	mac := hmac.New(sha256.New, []byte(w.Secret))
+	mac.Write(payload)
+	req.Header.Set("X-Aegis-Signature", hex.EncodeToString(mac.Sum(nil)))
+
+	resp, err := client.Do(req)
+	code := 0
+	if err == nil {
+		code = resp.StatusCode
+		resp.Body.Close()
+	}
+	_, _ = s.sql.ExecContext(ctx, `UPDATE webhooks SET last_fire = ?, last_code = ?,
+		fire_count = fire_count + 1 WHERE id = ?`, Now(), code, w.ID)
+	if err != nil {
+		return 0, err
+	}
+	if code >= 300 {
+		return code, fmt.Errorf("endpoint returned HTTP %d", code)
+	}
+	return code, nil
 }
 
 // NotifyWebhooks delivers a detection payload to every active webhook of the

@@ -127,7 +127,8 @@ type EngineStore interface {
 	IocNetHits(ctx context.Context, watermark time.Time) ([]IocHit, error)
 	RecentEventsByTypes(ctx context.Context, types []string, since time.Time, limit int) ([]EventHit, error)
 	HasOpenDetection(ctx context.Context, ruleID, endpointID string) (bool, error)
-	InsertDetection(ctx context.Context, d DetectionInsert) error
+	DetectionDetailByID(ctx context.Context, id string) (DetectionDetail, error)
+	InsertDetection(ctx context.Context, d DetectionInsert) (string, error)
 	BumpRuleHits(ctx context.Context, ruleID string) error
 	RescoreRisk(ctx context.Context) error
 	CorrelateDetections(ctx context.Context) (created, joined int, err error)
@@ -213,13 +214,56 @@ func (e *Engine) Start(ctx context.Context, every time.Duration) {
 	}()
 }
 
-// flushWebhooks delivers a detection payload to every active webhook
-// (optional integration, off by default — nothing is configured out of the box).
+// DetectionDetail is the enriched detection view flushWebhooks needs to
+// build the SOAR-shaped webhook envelope (defined here to avoid a detect →
+// store import cycle; stores adapt their full DTOs to it).
+type DetectionDetail struct {
+	ID          string
+	Title       string
+	Description string
+	Sev         string
+	Confidence  int
+	Mitre       string
+	TS          string
+	Hostname    string
+	Status      string
+	Evidence    string
+}
+
+// flushWebhooks delivers enriched detection payloads to every active webhook
+// (optional integration, off by default). Each entry is shaped for the SOAR
+// normalizer: id -> sourceRef (its dedupe key), sev, mitre, hostname (asset),
+// and the raw evidence (deep-scanned into indicators by the receiver).
 func (e *Engine) flushWebhooks(ctx context.Context) {
 	if len(e.fired) == 0 {
 		return
 	}
-	e.st.NotifyWebhooks(ctx, "detections", e.fired)
+	envelope := make([]map[string]any, 0, len(e.fired))
+	for _, f := range e.fired {
+		id, _ := f["id"].(string)
+		if id == "" {
+			envelope = append(envelope, f)
+			continue
+		}
+		det, err := e.st.DetectionDetailByID(ctx, id)
+		if err != nil {
+			envelope = append(envelope, f) // fall back to the thin entry
+			continue
+		}
+		envelope = append(envelope, map[string]any{
+			"id":          det.ID,
+			"title":       det.Title,
+			"description": det.Description,
+			"sev":         det.Sev,
+			"confidence":  det.Confidence,
+			"mitre":       det.Mitre,
+			"timestamp":   det.TS,
+			"hostname":    det.Hostname,
+			"status":      det.Status,
+			"evidence":    json.RawMessage(det.Evidence),
+		})
+	}
+	e.st.NotifyWebhooks(ctx, "detections", envelope)
 	e.fired = nil
 }
 
@@ -262,7 +306,7 @@ func (e *Engine) fireMatchRule(ctx context.Context, ruleID, name, sev, mitre str
 	}
 	for _, h := range hits {
 		evidence, _ := json.Marshal([]json.RawMessage{json.RawMessage(h.Payload)})
-		if err := e.st.InsertDetection(ctx, DetectionInsert{
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
 			RuleID:      &ruleID,
 			EndpointID:  h.EndpointID,
 			Sev:         sev,
@@ -271,13 +315,14 @@ func (e *Engine) fireMatchRule(ctx context.Context, ruleID, name, sev, mitre str
 			Description: "Matched rule " + name + " at " + h.TS.UTC().Format(time.RFC3339),
 			Evidence:    evidence,
 			Mitre:       mitre,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
 		if err := e.st.BumpRuleHits(ctx, ruleID); err != nil {
 			return err
 		}
-		e.fired = append(e.fired, map[string]any{"title": name, "endpoint": h.EndpointID, "sev": sev})
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": name, "endpoint": h.EndpointID, "sev": sev})
 		log.Printf("detect: %s fired on %s (%s)", name, h.EndpointID, sev)
 	}
 	return nil
@@ -304,7 +349,7 @@ func (e *Engine) fireThresholdRule(ctx context.Context, ruleID, name, sev, mitre
 			"windowMinutes":  t.WindowMinutes,
 			"threshold":      t.Count,
 		})
-		if err := e.st.InsertDetection(ctx, DetectionInsert{
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
 			RuleID:      &ruleID,
 			EndpointID:  h.EndpointID,
 			Sev:         sev,
@@ -313,13 +358,14 @@ func (e *Engine) fireThresholdRule(ctx context.Context, ruleID, name, sev, mitre
 			Description: fmt.Sprintf("%d events in %d minutes (threshold %d)", h.Count, t.WindowMinutes, t.Count),
 			Evidence:    evidence,
 			Mitre:       mitre,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
 		if err := e.st.BumpRuleHits(ctx, ruleID); err != nil {
 			return err
 		}
-		e.fired = append(e.fired, map[string]any{"title": name, "endpoint": h.EndpointID, "sev": sev})
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": name, "endpoint": h.EndpointID, "sev": sev})
 		log.Printf("detect: %s fired on %s (%s)", name, h.EndpointID, sev)
 	}
 	return nil
@@ -338,7 +384,7 @@ func (e *Engine) matchIocs(ctx context.Context) error {
 			"verdict": h.Verdict,
 			"event":   json.RawMessage(h.Payload),
 		}})
-		if err := e.st.InsertDetection(ctx, DetectionInsert{
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
 			EndpointID:  h.EndpointID,
 			Sev:         "critical",
 			Confidence:  h.Confidence,
@@ -346,9 +392,11 @@ func (e *Engine) matchIocs(ctx context.Context) error {
 			Description: "Contacted " + h.Value + " (verdict " + h.Verdict + ")",
 			Evidence:    evidence,
 			Mitre:       "T1071.001",
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": "IOC match: outbound connection", "endpoint": h.EndpointID, "sev": "critical"})
 		log.Printf("detect: IOC %s contacted by %s", h.Value, h.EndpointID)
 	}
 	return nil

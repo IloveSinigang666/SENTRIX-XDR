@@ -297,6 +297,20 @@ export const liveApi = {
   processesLive: () =>
     call<{ items: LiveRunningProcess[]; total: number; capturedAt: string }>('/api/processes/live'),
 
+  webhooks: () => call<{ items: LiveWebhook[] }>('/api/webhooks'),
+
+  createWebhook: (url: string, secret: string, kind = 'detections') =>
+    call<LiveWebhook>('/api/webhooks', {
+      method: 'POST',
+      body: JSON.stringify({ url, secret, kind }),
+    }),
+
+  deleteWebhook: (id: string) =>
+    call<{ deleted: string }>(`/api/webhooks/${id}`, { method: 'DELETE' }),
+
+  testWebhook: (id: string) =>
+    call<{ ok: boolean; status?: number; error?: string }>(`/api/webhooks/${id}/test`, { method: 'POST' }),
+
   exportEventsCsv: () => apiText('/api/export/events.csv?limit=1000', getToken()),
   exportDetectionsCsv: () => apiText('/api/export/detections.csv', getToken()),
 }
@@ -358,6 +372,17 @@ export type LiveRunningProcess = {
   started?: string
   hash?: string
   signed?: boolean
+}
+
+export type LiveWebhook = {
+  id: string
+  url: string
+  secret?: string
+  kind: string
+  active: boolean
+  lastFire?: string | null
+  lastCode?: number | null
+  fireCount: number
 }
 
 export type EnrichResult = {
