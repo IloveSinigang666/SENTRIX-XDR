@@ -344,7 +344,7 @@ func (s *Server) handleRedeem(w http.ResponseWriter, r *http.Request) {
 /* ---------------- meta ---------------- */
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.Pool.Ping(r.Context()); err != nil {
+	if err := s.store.Ping(r.Context()); err != nil {
 		writeErr(w, http.StatusServiceUnavailable, "database unreachable")
 		return
 	}

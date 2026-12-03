@@ -1,8 +1,9 @@
-// Package respond implements the simulated response workflow (locked plan
-// decision: response actions never touch a real machine). An approved action
-// advances through fixed steps on a timer; the isolate kind flips the
-// endpoint's `isolated` flag on completion — that flag is the only shared
-// state with the real inventory.
+// Package respond implements the response workflow (Phase 1: the simulated
+// stepper from the lab build; Phase 4 swaps the step executor for real
+// actions without touching callers). The SQL lives in the store layer —
+// this package only orchestrates the state machine over the Store
+// interface, so the same flow runs against Postgres (lab) and SQLite
+// (desktop service).
 package respond
 
 import (
@@ -11,9 +12,30 @@ import (
 	"fmt"
 	"log"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// Store is the persistence surface the response engine needs. Implemented
+// by aegis/internal/store (Postgres) and aegis/service/internal/store
+// (SQLite).
+type Store interface {
+	// InsertResponseAction creates a pending action with the fixed step list.
+	InsertResponseAction(ctx context.Context, kind, endpointID, title, detail, stepsJSON, by string) (string, error)
+	// StartResponseAction moves pending -> executing; error when not pending.
+	StartResponseAction(ctx context.Context, id, by string) error
+	// RejectResponseAction moves pending -> rejected; error when not pending.
+	RejectResponseAction(ctx context.Context, id, by string) error
+	// ResponseActionState reads the execution cursor for an executing action.
+	ResponseActionState(ctx context.Context, id string) (kind string, total, stepIdx int, err error)
+	// BumpResponseStep advances the cursor while still executing.
+	BumpResponseStep(ctx context.Context, id string) error
+	// CompleteResponseAction marks the action completed and returns the kind
+	// and endpoint so post-completion effects (isolate flag) can be applied.
+	CompleteResponseAction(ctx context.Context, id string) (kind, endpointID string, err error)
+	// SetEndpointIsolated flips the shared isolation flag.
+	SetEndpointIsolated(ctx context.Context, endpointID string, isolated bool) error
+	// LiftIsolation clears the flag (the API's lift endpoint).
+	LiftIsolation(ctx context.Context, endpointID string) error
+}
 
 var stepsByKind = map[string][]string{
 	"isolate": {
@@ -43,85 +65,68 @@ var stepsByKind = map[string][]string{
 }
 
 // Propose creates a pending action with the fixed step list.
-func Propose(ctx context.Context, pool *pgxpool.Pool, kind, endpointID, title, detail, by string) (string, error) {
+func Propose(ctx context.Context, st Store, kind, endpointID, title, detail, by string) (string, error) {
 	steps, ok := stepsByKind[kind]
 	if !ok {
 		return "", fmt.Errorf("unknown action kind %q", kind)
 	}
 	b, _ := json.Marshal(steps)
-	var id string
-	err := pool.QueryRow(ctx, `INSERT INTO response_actions
-		(kind, endpoint_id, title, detail, status, steps, proposed_by)
-		VALUES ($1, $2, $3, $4, 'pending', $5, $6) RETURNING id`,
-		kind, endpointID, title, detail, string(b), by).Scan(&id)
-	return id, err
+	return st.InsertResponseAction(ctx, kind, endpointID, title, detail, string(b), by)
 }
 
-// Approve starts the simulated execution.
-func Approve(ctx context.Context, pool *pgxpool.Pool, id, by string) error {
-	ct, err := pool.Exec(ctx, `UPDATE response_actions
-		SET status = 'executing', decided_by = $2, decided_at = now(), updated_at = now()
-		WHERE id = $1 AND status = 'pending'`, id, by)
-	if err != nil {
+// Approve starts the execution.
+func Approve(ctx context.Context, st Store, id, by string) error {
+	if err := st.StartResponseAction(ctx, id, by); err != nil {
 		return err
 	}
-	if ct.RowsAffected() == 0 {
-		return fmt.Errorf("action not pending")
-	}
-	go advance(pool, id)
+	go advance(ctx, st, id)
 	return nil
 }
 
-func Reject(ctx context.Context, pool *pgxpool.Pool, id, by string) error {
-	ct, err := pool.Exec(ctx, `UPDATE response_actions
-		SET status = 'rejected', decided_by = $2, decided_at = now(), updated_at = now()
-		WHERE id = $1 AND status = 'pending'`, id, by)
-	if err != nil {
-		return err
-	}
-	if ct.RowsAffected() == 0 {
-		return fmt.Errorf("action not pending")
-	}
-	return nil
+func Reject(ctx context.Context, st Store, id, by string) error {
+	return st.RejectResponseAction(ctx, id, by)
 }
 
 // advance walks the step list server-side so progress continues even if no
 // dashboard is open.
-func advance(pool *pgxpool.Pool, id string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+func advance(parent context.Context, st Store, id string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Minute)
 	defer cancel()
 	for {
-		var steps []byte
-		var idx, total int
-		var kind string
-		if err := pool.QueryRow(ctx, `SELECT steps, step_idx, jsonb_array_length(steps), kind
-			FROM response_actions WHERE id = $1 AND status = 'executing'`, id).
-			Scan(&steps, &idx, &total, &kind); err != nil {
+		kind, total, idx, err := st.ResponseActionState(ctx, id)
+		if err != nil {
 			return // rejected or gone
 		}
 		if idx >= total {
-			if _, err := pool.Exec(ctx, `UPDATE response_actions SET status = 'completed', updated_at = now() WHERE id = $1`, id); err != nil {
+			doneKind, endpointID, err := st.CompleteResponseAction(ctx, id)
+			if err != nil {
 				return
 			}
-			if kind == "isolate" {
-				if _, err := pool.Exec(ctx, `UPDATE endpoints SET isolated = TRUE WHERE id = (
-					SELECT endpoint_id FROM response_actions WHERE id = $1)`, id); err != nil {
+			if doneKind == "isolate" && endpointID != "" {
+				if err := st.SetEndpointIsolated(ctx, endpointID, true); err != nil {
 					log.Printf("respond: isolate flag: %v", err)
 				}
 			}
-			log.Printf("respond: action %s completed (%d steps)", id[:8], total)
+			log.Printf("respond: action %s completed (%d steps)", shortID(id), total)
 			return
 		}
 		// one simulated step every 900ms
 		time.Sleep(900 * time.Millisecond)
-		if _, err := pool.Exec(ctx, `UPDATE response_actions SET step_idx = step_idx + 1, updated_at = now() WHERE id = $1 AND status = 'executing'`, id); err != nil {
+		if err := st.BumpResponseStep(ctx, id); err != nil {
 			return
 		}
+		_ = kind
 	}
 }
 
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
 // LiftIsolation clears the endpoint flag (simulated uncontainment).
-func LiftIsolation(ctx context.Context, pool *pgxpool.Pool, endpointID string) error {
-	_, err := pool.Exec(ctx, `UPDATE endpoints SET isolated = FALSE WHERE id = $1`, endpointID)
-	return err
+func LiftIsolation(ctx context.Context, st Store, endpointID string) error {
+	return st.LiftIsolation(ctx, endpointID)
 }

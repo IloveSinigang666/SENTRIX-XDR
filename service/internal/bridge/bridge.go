@@ -1,6 +1,8 @@
 // Package bridge exposes a standard http.Handler over the named-pipe protocol.
-// The service keeps using net/http handlers (and, in Phase 1, the existing chi
-// router from the lab server) without ever opening a TCP socket.
+// The service keeps using net/http handlers (the full chi router from the lab
+// server) without ever opening a TCP socket. Each request is authenticated
+// with a freshly minted internal JWT, so the existing RBAC middleware stays
+// in the path.
 package bridge
 
 import (
@@ -12,8 +14,9 @@ import (
 	"aegis/service/internal/pipe"
 )
 
-// HTTP adapts an http.Handler to a pipe.Handler.
-func HTTP(h http.Handler) pipe.Handler {
+// HTTP adapts an http.Handler to a pipe.Handler. bearer supplies the
+// Authorization header value (e.g. "Bearer ey...") per request.
+func HTTP(h http.Handler, bearer func() string) pipe.Handler {
 	return func(ctx context.Context, req pipe.Request) pipe.Response {
 		method := req.Method
 		if method == "" {
@@ -24,6 +27,11 @@ func HTTP(h http.Handler) pipe.Handler {
 			return jsonError(req.ID, http.StatusBadRequest, "bad request", err.Error())
 		}
 		r.Header.Set("Content-Type", "application/json")
+		if bearer != nil {
+			if token := bearer(); token != "" {
+				r.Header.Set("Authorization", token)
+			}
+		}
 
 		w := newRecorder()
 		h.ServeHTTP(w, r)

@@ -45,6 +45,10 @@ func (s *Server) issueJWT(u store.User) (string, error) {
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(s.cfg.JWTSecret))
 }
 
+// IssueToken exposes JWT minting to non-HTTP transports. The desktop service
+// mints one per named-pipe request so the RBAC middleware stays in the path.
+func (s *Server) IssueToken(u store.User) (string, error) { return s.issueJWT(u) }
+
 func (s *Server) parseJWT(tokenStr string) (store.User, error) {
 	token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {

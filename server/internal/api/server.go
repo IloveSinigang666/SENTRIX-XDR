@@ -13,7 +13,6 @@ import (
 	"github.com/go-chi/cors"
 
 	"aegis/internal/config"
-	"aegis/internal/store"
 )
 
 type ctxKeyService int
@@ -28,10 +27,12 @@ func ServiceFromCtx(ctx context.Context) (bool, bool) {
 
 type Server struct {
 	cfg   config.Config
-	store *store.Store
+	store Store
 }
 
-func New(cfg config.Config, st *store.Store) *Server {
+// New wires the API onto any Store implementation (Postgres in the lab
+// deployment, SQLite in the desktop service).
+func New(cfg config.Config, st Store) *Server {
 	return &Server{cfg: cfg, store: st}
 }
 

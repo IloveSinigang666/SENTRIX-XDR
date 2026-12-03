@@ -77,6 +77,9 @@ type Store struct{ Pool *pgxpool.Pool }
 
 func New(pool *pgxpool.Pool) *Store { return &Store{Pool: pool} }
 
+// Ping verifies the database is reachable (healthz).
+func (s *Store) Ping(ctx context.Context) error { return s.Pool.Ping(ctx) }
+
 /* ---------------- users ---------------- */
 
 const userCols = `id, email, name, role, status, last_active_at::text, created_at::text`

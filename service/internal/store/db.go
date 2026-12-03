@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"fmt"
@@ -55,7 +56,11 @@ func Open(path string) (*DB, error) {
 		"?_pragma=busy_timeout(5000)" +
 		"&_pragma=journal_mode(WAL)" +
 		"&_pragma=foreign_keys(1)" +
-		"&_pragma=synchronous(NORMAL)"
+		"&_pragma=synchronous(NORMAL)" +
+		// Immediate transactions serialize writers at BEGIN instead of failing
+		// at first write — the audit chain and enrollment redemption rely on
+		// read-then-write inside one transaction.
+		"&_txlock=immediate"
 	raw, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -65,7 +70,7 @@ func Open(path string) (*DB, error) {
 	raw.SetConnMaxLifetime(0)
 
 	d := &DB{sql: raw, path: path}
-	if err := d.Ping(); err != nil {
+	if err := d.Ping(context.Background()); err != nil {
 		_ = raw.Close()
 		return nil, err
 	}
@@ -80,7 +85,7 @@ func Open(path string) (*DB, error) {
 func (d *DB) Close() error { return d.sql.Close() }
 
 // Ping verifies the database is reachable (used by /healthz).
-func (d *DB) Ping() error { return d.sql.Ping() }
+func (d *DB) Ping(ctx context.Context) error { return d.sql.PingContext(ctx) }
 
 // SQL exposes the handle for packages in this module that need raw access.
 func (d *DB) SQL() *sql.DB { return d.sql }

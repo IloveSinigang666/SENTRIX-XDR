@@ -64,7 +64,7 @@ func (s *Server) handleProposeResponse(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = in.Kind + " — " + in.EndpointID
 	}
-	id, err := respond.Propose(r.Context(), s.store.Pool, in.Kind, in.EndpointID, title, in.Detail, u.Email)
+	id, err := respond.Propose(r.Context(), s.store, in.Kind, in.EndpointID, title, in.Detail, u.Email)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -82,9 +82,9 @@ func (s *Server) handleDecideResponse(w http.ResponseWriter, r *http.Request) {
 	u, _ := UserFromCtx(r.Context())
 	var err error
 	if in.Decision == "approve" {
-		err = respond.Approve(r.Context(), s.store.Pool, r.PathValue("id"), u.Email)
+		err = respond.Approve(r.Context(), s.store, r.PathValue("id"), u.Email)
 	} else if in.Decision == "reject" {
-		err = respond.Reject(r.Context(), s.store.Pool, r.PathValue("id"), u.Email)
+		err = respond.Reject(r.Context(), s.store, r.PathValue("id"), u.Email)
 	} else {
 		writeErr(w, http.StatusBadRequest, "decision must be approve or reject")
 		return
@@ -98,7 +98,7 @@ func (s *Server) handleDecideResponse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLiftIsolation(w http.ResponseWriter, r *http.Request) {
-	if err := respond.LiftIsolation(r.Context(), s.store.Pool, r.PathValue("id")); err != nil {
+	if err := respond.LiftIsolation(r.Context(), s.store, r.PathValue("id")); err != nil {
 		writeErr(w, http.StatusInternalServerError, "lift failed")
 		return
 	}

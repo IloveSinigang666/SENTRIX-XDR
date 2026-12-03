@@ -1,10 +1,12 @@
 // aegis-service is the local control plane for the Aegis EDR Windows app.
-// It owns the SQLite store and serves the UI over a named pipe — it never
-// opens a TCP socket.
+// It owns the SQLite store and serves the full dashboard API over a named
+// pipe — it never opens a TCP socket.
 package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"flag"
 	"log"
 	"os"
@@ -12,9 +14,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
-	"time"
 
-	"aegis/service/internal/api"
+	"aegis/internal/api"
+	"aegis/internal/config"
 	"aegis/service/internal/bridge"
 	"aegis/service/internal/pipe"
 	"aegis/service/internal/store"
@@ -63,15 +65,42 @@ func main() {
 		log.Fatalf("bootstrap identity: %v", err)
 	}
 
-	handler := &api.Handler{
-		DB:       db,
-		User:     user,
-		Endpoint: endpoint,
-		Version:  version,
-		Started:  time.Now(),
+	// Per-boot secrets: nothing about them needs to outlive the process. The
+	// bridge mints a fresh dashboard JWT for every pipe request, so sessions
+	// survive restarts without persisted keys.
+	secret, err := randomToken(32)
+	if err != nil {
+		log.Fatalf("generate session secret: %v", err)
+	}
+	ingest, err := randomToken(32)
+	if err != nil {
+		log.Fatalf("generate ingest token: %v", err)
 	}
 
-	srv, err := pipe.Listen(*pipeName, bridge.HTTP(handler.Routes()))
+	cfg := config.Config{
+		Port:        "0", // no listener: HTTP is bridged onto the named pipe
+		DatabaseURL: db.Path(),
+		JWTSecret:   secret,
+		IngestToken: ingest,
+		FrontendURL: "tauri://localhost",
+	}
+	server := api.New(cfg, db)
+	routes := server.Routes()
+
+	// Every pipe request carries a just-minted JWT for the local user, so the
+	// existing requireAuth/requireRole middleware applies unchanged. The
+	// desktop app is single-user (admin); per-caller roles arrive with the
+	// elevated-helper work in Phase 6.
+	bearer := func() string {
+		token, err := server.IssueToken(user)
+		if err != nil {
+			log.Printf("mint session token: %v", err)
+			return ""
+		}
+		return "Bearer " + token
+	}
+
+	srv, err := pipe.Listen(*pipeName, bridge.HTTP(routes, bearer))
 	if err != nil {
 		log.Fatalf("pipe listen: %v", err)
 	}
@@ -89,4 +118,12 @@ func main() {
 		log.Fatalf("pipe serve: %v", err)
 	}
 	log.Printf("stopped")
+}
+
+func randomToken(n int) (string, error) {
+	raw := make([]byte, n)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw), nil
 }
