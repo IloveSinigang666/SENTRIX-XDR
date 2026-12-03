@@ -61,7 +61,7 @@
    All body-text pairs hold >= 4.5:1 on these surfaces. */
 .dark {
   --bg: #0c0c0e;
-  --backdrop: #050506;
+  --backdrop: #22222c;
   --panel: #161619;
   --panel-2: #1d1d21;
   --sidebar: #0f0f11;
@@ -103,16 +103,17 @@ body {
     var(--backdrop);
 }
 
-/* Dark: near-black ops-console backdrop — dot-grid texture, faint chartreuse
-   blooms and a corner vignette so the floating shell reads against it
-   (reference console look: dark textured surface, window visibly inset). */
+/* Dark: graphite studio backdrop — the near-black shell sits on a lighter,
+   textured surface so the bezel and its shadow read as floating (a near-black
+   backdrop made the window blend into the page). Dot grid, faint chartreuse
+   blooms and a soft corner vignette keep the ops-console mood. */
 .dark .app-backdrop {
-  background-color: #08080a;
+  background-color: var(--backdrop);
   background-image:
-    radial-gradient(1100px 520px at 18% -12%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 62%),
-    radial-gradient(900px 480px at 92% 108%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 60%),
-    radial-gradient(130% 110% at 50% 40%, transparent 50%, rgba(0, 0, 0, 0.55) 100%),
-    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1.4px);
+    radial-gradient(1100px 520px at 18% -12%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 62%),
+    radial-gradient(900px 480px at 92% 108%, color-mix(in srgb, var(--info) 9%, transparent), transparent 60%),
+    radial-gradient(130% 110% at 50% 40%, transparent 68%, rgba(0, 0, 0, 0.22) 100%),
+    radial-gradient(rgba(255, 255, 255, 0.075) 1px, transparent 1.4px);
   background-size: auto, auto, auto, 26px 26px;
 }
 
