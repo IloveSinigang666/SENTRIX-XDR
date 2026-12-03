@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+/* Switzer — Swiss neo-grotesque (ITF Free Font Licence, see
+   src/assets/fonts/Switzer-FFL.txt). Self-hosted like the mono face; one
+   variable file covers every weight the UI uses. */
+@font-face {
+  font-family: "Switzer";
+  src: url("./assets/fonts/Switzer-Variable.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Semantic tokens — mapped through @theme inline so utilities like
    bg-panel / text-fg-muted / border-border auto-switch with theme */
 @theme inline {
@@ -19,7 +30,7 @@
   --color-warn: var(--warn);
   --color-err: var(--err);
   --color-info: var(--info);
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Switzer", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 

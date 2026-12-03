@@ -10,7 +10,6 @@
     "test": "playwright test"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.1.1",
     "@fontsource-variable/jetbrains-mono": "^5.1.1",
     "@tanstack/react-query": "^5.62.11",
     "clsx": "^2.1.1",
