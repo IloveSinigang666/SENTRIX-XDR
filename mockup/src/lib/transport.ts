@@ -15,11 +15,17 @@ export async function apiRequest(
 ): Promise<ApiResult> {
   if (IS_DESKTOP && isTauri()) {
     const { invoke } = await import('@tauri-apps/api/core')
-    return invoke<ApiResult>('pipe_call', {
-      method,
-      path,
-      body: body === undefined ? null : JSON.stringify(body),
-    })
+    try {
+      return await invoke<ApiResult>('pipe_call', {
+        method,
+        path,
+        body: body === undefined ? null : JSON.stringify(body),
+      })
+    } catch (e) {
+      // Tauri invoke rejects with a raw string from Rust — rethrow as a real
+      // Error so every catch site shows the actual cause, not 'unknown error'.
+      throw e instanceof Error ? e : new Error(typeof e === 'string' ? e : JSON.stringify(e))
+    }
   }
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -47,7 +53,12 @@ export async function apiRequest(
 export async function apiText(path: string, token?: string | null): Promise<string> {
   if (IS_DESKTOP && isTauri()) {
     const { invoke } = await import('@tauri-apps/api/core')
-    const res = await invoke<ApiResult>('pipe_call', { method: 'GET', path, body: null })
+    let res: ApiResult
+    try {
+      res = await invoke<ApiResult>('pipe_call', { method: 'GET', path, body: null })
+    } catch (e) {
+      throw e instanceof Error ? e : new Error(typeof e === 'string' ? e : JSON.stringify(e))
+    }
     if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`)
     return typeof res.body === 'string' ? res.body : String(res.body ?? '')
   }

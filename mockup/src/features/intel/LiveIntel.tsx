@@ -78,10 +78,12 @@ export function LiveIntel() {
     retry: 1,
   })
 
+  // self-healing: boot-time pipe races must recover without a page revisit
   const { data: providers, error: providersErr } = useQuery({
     queryKey: ['live-ioc-providers'],
     queryFn: liveApi.iocProviders,
-    retry: false,
+    retry: 2,
+    refetchInterval: 30_000,
     enabled: isAdmin,
   })
 
