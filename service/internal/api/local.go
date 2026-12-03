@@ -7,12 +7,25 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
+	"aegis/internal/intel"
 	"aegis/service/internal/collector"
 	"aegis/service/internal/store"
 )
+
+// intelKeyStatus is what the UI sees: never a full key, always a masked
+// preview plus where the key came from.
+type intelKeyStatus struct {
+	Provider string `json:"provider"`
+	EnvKey   string `json:"envKey"`
+	Kind     string `json:"kind"`
+	Keyed    bool   `json:"keyed"`
+	Source   string `json:"source,omitempty"`
+	Preview  string `json:"preview,omitempty"`
+}
 
 // Local serves the merged route surface for the desktop pipe.
 type Local struct {
@@ -43,8 +56,155 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(path, "/delete") && strings.HasPrefix(path, "/api/quarantine/") && r.Method == http.MethodPost:
 		l.quarantineDelete(w, r)
 		return
+	case path == "/api/intel/keys" && r.Method == http.MethodGet:
+		l.intelKeysStatus(w, r)
+		return
+	case path == "/api/intel/keys" && r.Method == http.MethodPost:
+		l.intelKeySave(w, r)
+		return
+	case strings.HasPrefix(path, "/api/intel/keys/") && r.Method == http.MethodDelete:
+		l.intelKeyDelete(w, r)
+		return
+	case strings.HasSuffix(path, "/test") && strings.HasPrefix(path, "/api/intel/keys/") && r.Method == http.MethodPost:
+		l.intelKeyTest(w, r)
+		return
 	}
 	l.Lab.ServeHTTP(w, r)
+}
+
+/* ---- TI provider keys (dashboard-entered, DPAPI at rest) ---- */
+
+var intelKindByEnv = map[string]string{
+	"ABUSEIPDB_API_KEY": "abuseipdb",
+	"OTX_API_KEY":       "otx",
+	"THREATFOX_API_KEY": "threatfox",
+	"VT_API_KEY":        "vt",
+}
+
+func settingKeyForKind(kind string) string { return "tikey:" + kind }
+
+func (l *Local) intelKeysStatus(w http.ResponseWriter, r *http.Request) {
+	out := []intelKeyStatus{}
+	for _, p := range intel.Providers() {
+		st := intelKeyStatus{Provider: p.Name, EnvKey: p.EnvKey, Kind: p.Kind}
+		if enc, err := l.DB.GetSetting(r.Context(), settingKeyForKind(p.Kind)); err == nil && enc != "" {
+			if plain, derr := DecryptKey(enc); derr == nil && plain != "" {
+				st.Keyed = true
+				st.Source = "dashboard"
+				st.Preview = maskKey(plain)
+			}
+		}
+		if !st.Keyed {
+			if env := os.Getenv(p.EnvKey); env != "" {
+				st.Keyed = true
+				st.Source = "env"
+				st.Preview = maskKey(env)
+			}
+		}
+		out = append(out, st)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "total": len(out)})
+}
+
+func (l *Local) intelKeySave(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind string `json:"kind"`
+		Key  string `json:"key"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	in.Kind = strings.ToLower(strings.TrimSpace(in.Kind))
+	in.Key = strings.TrimSpace(in.Key)
+	if _, known := intelKindByEnv[envKeyForKind(in.Kind)]; !known {
+		writeErr(w, http.StatusBadRequest, "unknown provider kind")
+		return
+	}
+	if in.Key == "" {
+		writeErr(w, http.StatusBadRequest, "key is empty")
+		return
+	}
+	enc, err := EncryptKey(in.Key)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "encrypt: "+err.Error())
+		return
+	}
+	if err := l.DB.SetSetting(r.Context(), settingKeyForKind(in.Kind), enc); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "kind": in.Kind})
+}
+
+func (l *Local) intelKeyDelete(w http.ResponseWriter, r *http.Request) {
+	kind := strings.TrimPrefix(r.URL.Path, "/api/intel/keys/")
+	if _, known := intelKindByEnv[envKeyForKind(kind)]; !known {
+		writeErr(w, http.StatusBadRequest, "unknown provider kind")
+		return
+	}
+	if err := l.DB.DeleteSetting(r.Context(), settingKeyForKind(kind)); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"deleted": "true"})
+}
+
+func (l *Local) intelKeyTest(w http.ResponseWriter, r *http.Request) {
+	kind := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/intel/keys/"), "/test")
+	envKey := envKeyForKind(kind)
+	if envKey == "" {
+		writeErr(w, http.StatusBadRequest, "unknown provider kind")
+		return
+	}
+	// stored key first, env fallback — same order the resolver uses
+	key := ""
+	if enc, err := l.DB.GetSetting(r.Context(), settingKeyForKind(kind)); err == nil && enc != "" {
+		if plain, derr := DecryptKey(enc); derr == nil {
+			key = plain
+		}
+	}
+	if key == "" {
+		key = os.Getenv(envKey)
+	}
+	if err := intel.TestKey(r.Context(), kind, key); err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// ResolveIntelKey is the resolver installed on intel: dashboard keys win,
+// env vars are the fallback.
+func (l *Local) ResolveIntelKey(envKey string) (string, bool) {
+	kind := intelKindByEnv[envKey]
+	if kind != "" {
+		if enc, err := l.DB.GetSetting(context.Background(), settingKeyForKind(kind)); err == nil && enc != "" {
+			if plain, derr := DecryptKey(enc); derr == nil && plain != "" {
+				return plain, true
+			}
+		}
+	}
+	if v := os.Getenv(envKey); v != "" {
+		return v, true
+	}
+	return "", false
+}
+
+func envKeyForKind(kind string) string {
+	for envKey, k := range intelKindByEnv {
+		if k == kind {
+			return envKey
+		}
+	}
+	return ""
+}
+
+func maskKey(key string) string {
+	if len(key) <= 4 {
+		return "••••"
+	}
+	return "••••" + key[len(key)-4:]
 }
 
 func (l *Local) collectorStatus(w http.ResponseWriter, r *http.Request) {

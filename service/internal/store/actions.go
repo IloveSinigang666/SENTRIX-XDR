@@ -11,6 +11,32 @@ import (
 	"time"
 )
 
+/* ---------------- settings (local key/value) ---------------- */
+
+// GetSetting returns a setting value ("" when unset) — used for dashboard
+// TI keys and future local preferences.
+func (s *DB) GetSetting(ctx context.Context, key string) (string, error) {
+	var v string
+	err := s.sql.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+// SetSetting upserts one setting.
+func (s *DB) SetSetting(ctx context.Context, key, value string) error {
+	_, err := s.sql.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+// DeleteSetting removes one setting.
+func (s *DB) DeleteSetting(ctx context.Context, key string) error {
+	_, err := s.sql.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, key)
+	return err
+}
+
 /* ---------------- isolation ---------------- */
 
 // Isolation is the singleton row describing active containment.

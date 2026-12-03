@@ -265,6 +265,19 @@ export const liveApi = {
   discardQuarantine: (id: string) =>
     call<{ deleted: string }>(`/api/quarantine/${id}/delete`, { method: 'POST' }),
 
+  /* TI provider keys (dashboard-entered, stored DPAPI-encrypted on device) */
+
+  intelKeys: () => call<{ items: LiveIntelKeyStatus[]; total: number }>('/api/intel/keys'),
+
+  saveIntelKey: (kind: string, key: string) =>
+    call<{ status: string }>('/api/intel/keys', { method: 'POST', body: JSON.stringify({ kind, key }) }),
+
+  clearIntelKey: (kind: string) =>
+    call<{ deleted: string }>(`/api/intel/keys/${kind}`, { method: 'DELETE' }),
+
+  testIntelKey: (kind: string) =>
+    call<{ ok: boolean; error?: string }>(`/api/intel/keys/${kind}/test`, { method: 'POST' }),
+
   respond: (id: string, decision: 'approve' | 'reject') =>
     call<{ decision: string }>(`/api/responses/${id}`, { method: 'PATCH', body: JSON.stringify({ decision }) }),
 
@@ -324,6 +337,15 @@ export type LiveQuarantineItem = {
   createdAt: string
   createdBy: string
   restoredAt?: string | null
+}
+
+export type LiveIntelKeyStatus = {
+  provider: string
+  envKey: string
+  kind: string
+  keyed: boolean
+  source?: 'dashboard' | 'env'
+  preview?: string
 }
 
 export type EnrichResult = {

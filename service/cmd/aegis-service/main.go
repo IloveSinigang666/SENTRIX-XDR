@@ -30,6 +30,7 @@ import (
 	"aegis/internal/api"
 	"aegis/internal/config"
 	"aegis/internal/detect"
+	"aegis/internal/intel"
 	"aegis/service/internal/actions"
 	"aegis/service/internal/bridge"
 	"aegis/service/internal/collector"
@@ -191,6 +192,10 @@ func runCore(ctx context.Context, opts coreOptions) error {
 		}
 		return "Bearer " + token
 	}
+
+	// TI provider keys: dashboard-entered (DPAPI-encrypted in settings) win
+	// over environment variables.
+	intel.SetKeyResolver(local.ResolveIntelKey)
 
 	srv, err := pipe.Listen(opts.pipeName, bridge.HTTP(local, bearer))
 	if err != nil {

@@ -3,9 +3,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Bell, Check, Moon, Palette, Plus, Save, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X,
+  Bell, Check, Eye, EyeOff, KeyRound, Loader2, Moon, Palette, Plus, Save, ShieldCheck,
+  SlidersHorizontal, Sun, UserRound, Users, X,
 } from 'lucide-react'
-import { liveApi, type LiveUser } from '../../lib/liveApi'
+import { liveApi, type LiveIntelKeyStatus, type LiveUser } from '../../lib/liveApi'
 import { useUi, currentDataMode } from '../../stores/ui'
 import { can, roleLabel } from '../../lib/rbac'
 import { ago } from '../../lib/time'
@@ -29,6 +30,175 @@ const CAPS: { key: string; label: string; admin: boolean; analyst: boolean; view
 ]
 
 type NotifPrefs = { critical: boolean; high: boolean; degraded: boolean; digest: boolean }
+
+type IntelKeyRow = {
+  item?: LiveIntelKeyStatus
+  draft: string
+  show: boolean
+  busy: boolean
+  result?: { ok: boolean; msg: string }
+}
+
+/* Threat Intel keys card: paste provider keys, stored DPAPI-encrypted on this
+   device, effective immediately (the enrichment layer reads them per lookup).
+   Full keys never come back to the UI — only masked previews. */
+function IntelKeysCard() {
+  const pushToast = useUi((s) => s.pushToast)
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['intel-keys'],
+    queryFn: liveApi.intelKeys,
+    retry: 1,
+  })
+  const [rows, setRows] = useState<Record<string, IntelKeyRow>>({})
+
+  const items = data?.items ?? []
+  const rowFor = (kind: string): IntelKeyRow =>
+    rows[kind] ?? { item: items.find((i) => i.kind === kind), draft: '', show: false, busy: false }
+
+  const patch = (kind: string, p: Partial<IntelKeyRow>) =>
+    setRows((r) => ({ ...r, [kind]: { ...rowFor(kind), ...p } }))
+
+  const save = async (kind: string) => {
+    const key = (rowFor(kind).draft ?? '').trim()
+    if (!key) {
+      pushToast('err', 'Empty key', 'Paste the provider key first')
+      return
+    }
+    patch(kind, { busy: true })
+    try {
+      await liveApi.saveIntelKey(kind, key)
+      pushToast('ok', 'Key saved', 'DPAPI-encrypted on this device · effective immediately')
+      setRows((r) => ({ ...r, [kind]: { ...rowFor(kind), draft: '', busy: false, result: undefined } }))
+      await refetch()
+    } catch (e) {
+      patch(kind, { busy: false })
+      pushToast('err', 'Save failed', e instanceof Error ? e.message : 'unknown error')
+    }
+  }
+
+  const clear = async (kind: string) => {
+    patch(kind, { busy: true })
+    try {
+      await liveApi.clearIntelKey(kind)
+      pushToast('info', 'Key removed', 'Falls back to environment variable (if set) or SIM mode')
+      setRows((r) => ({ ...r, [kind]: { ...rowFor(kind), draft: '', busy: false, result: undefined } }))
+      await refetch()
+    } catch (e) {
+      patch(kind, { busy: false })
+      pushToast('err', 'Remove failed', e instanceof Error ? e.message : 'unknown error')
+    }
+  }
+
+  const test = async (kind: string) => {
+    patch(kind, { busy: true, result: undefined })
+    try {
+      const out = await liveApi.testIntelKey(kind)
+      patch(kind, {
+        busy: false,
+        result: out.ok
+          ? { ok: true, msg: 'Key works — provider reachable' }
+          : { ok: false, msg: out.error ?? 'rejected' },
+      })
+    } catch (e) {
+      patch(kind, { busy: false, result: { ok: false, msg: e instanceof Error ? e.message : 'unknown error' } })
+    }
+  }
+
+  return (
+    <div className="mt-3 grid grid-cols-12 gap-3">
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-7">
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><KeyRound size={13} /> Provider API keys</div>
+        <p className="mt-0.5 text-[11px] text-fg-subtle">
+          Your keys, your machine: stored DPAPI-encrypted in the local database and used for real
+          enrichment lookups. Free tiers cover all four providers.
+        </p>
+
+        {isLoading && <div className="mt-3 text-[11.5px] text-fg-subtle">Reading key status…</div>}
+
+        <div className="mt-3 space-y-2.5">
+          {items.map((st) => {
+            const row = rowFor(st.kind)
+            return (
+              <div key={st.kind} className="rounded-lg border border-border bg-bg p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[12px] font-bold">{st.provider}</span>
+                  <Mono className="text-[9.5px] text-fg-subtle">{st.envKey}</Mono>
+                  {st.keyed ? (
+                    <GenericPill className={st.source === 'dashboard' ? 'pill-resolved' : 'pill-progress'}>
+                      {st.source === 'dashboard' ? 'stored on device' : 'from environment'}
+                    </GenericPill>
+                  ) : (
+                    <GenericPill className="pill-fp">not configured · SIM fallback</GenericPill>
+                  )}
+                  {st.keyed && st.preview && <Mono className="ml-auto text-[10px] text-fg-subtle">{st.preview}</Mono>}
+                </div>
+
+                <div className="mt-2 flex gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type={row.show ? 'text' : 'password'}
+                      className={inputCls + ' pr-9'}
+                      placeholder={st.keyed ? 'Paste to replace…' : `Paste ${st.provider} API key…`}
+                      value={row.draft}
+                      onChange={(e) => patch(st.kind, { draft: e.target.value })}
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => patch(st.kind, { show: !row.show })}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-fg-subtle hover:text-fg"
+                      aria-label="Toggle key visibility"
+                    >
+                      {row.show ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                  </div>
+                  <Button size="sm" variant="primary" disabled={row.busy || !row.draft.trim()} onClick={() => void save(st.kind)}>
+                    {row.busy ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={row.busy || !st.keyed} onClick={() => void test(st.kind)} title={st.keyed ? 'One real lookup to validate' : 'Save a key first'}>
+                    Test
+                  </Button>
+                  {st.keyed && st.source === 'dashboard' && (
+                    <Button size="sm" variant="ghost" className="!text-err hover:!bg-err/10" disabled={row.busy} onClick={() => void clear(st.kind)}>
+                      Clear
+                    </Button>
+                  )}
+                </div>
+
+                {row.result && (
+                  <div className={cn('mt-2 rounded-md px-2 py-1 text-[10.5px] font-medium',
+                    row.result.ok ? 'bg-ok/10 text-ok' : 'bg-err/10 text-err')}>
+                    {row.result.ok ? '✓ ' : '✗ '}{row.result.msg}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-5">
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><ShieldCheck size={13} /> What keys change</div>
+        <ol className="mt-2 space-y-2">
+          {[
+            'Enrichment lookup (Threat Intelligence page) runs real queries: abuse scores, threat pulses, active malware records, engine detections.',
+            'Results are flagged real instead of SIM.',
+            'Detection rules are unchanged — they match your local IOC list; enrichment is how you choose what to add.',
+            'Keys stay on this device (DPAPI-encrypted), are never synced, and never leave the service except to the provider you configured.',
+          ].map((t, i) => (
+            <li key={i} className="flex items-start gap-2 text-[11px] leading-snug text-fg-muted">
+              <span className="mt-px flex h-4 w-4 flex-none items-center justify-center rounded-full bg-panel-2 font-mono text-[9px] text-fg-subtle">{i + 1}</span>{t}
+            </li>
+          ))}
+        </ol>
+        <div className="mt-3 rounded-lg border border-dashed border-warn/50 bg-warn/5 p-2.5 text-[10px] leading-snug text-fg-muted">
+          Free tiers: AbuseIPDB 1,000 checks/day · VirusTotal 4/min, 500/day · OTX and ThreatFox free.
+          Dashboard keys override environment variables; clearing a key falls back to env (if set) or SIM.
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function loadPrefs(): NotifPrefs {
   try {
@@ -62,6 +232,15 @@ export function LiveSettings() {
   })
 
   const users = data?.items ?? []
+
+  const tabs = [
+    { id: 'profile', label: 'Profile & role' },
+    { id: 'appearance', label: 'Appearance' },
+    { id: 'notifications', label: 'Notifications' },
+    { id: 'defaults', label: 'Detection defaults' },
+    ...(IS_DESKTOP ? [{ id: 'intel', label: 'Threat Intel keys' }] : []),
+    { id: 'users', label: 'Users & RBAC', count: isAdmin ? users.length : undefined },
+  ]
 
   const savePrefs = () => {
     localStorage.setItem('aegis-live-notifications', JSON.stringify(prefs))
@@ -116,13 +295,7 @@ export function LiveSettings() {
       <Tabs
         active={tab}
         onChange={setTab}
-        tabs={[
-          { id: 'profile', label: 'Profile & role' },
-          { id: 'appearance', label: 'Appearance' },
-          { id: 'notifications', label: 'Notifications' },
-          { id: 'defaults', label: 'Detection defaults' },
-          { id: 'users', label: 'Users & RBAC', count: isAdmin ? users.length : undefined },
-        ]}
+        tabs={tabs}
       />
 
       {tab === 'profile' && (
@@ -310,6 +483,8 @@ export function LiveSettings() {
           </div>
         </div>
       )}
+
+      {tab === 'intel' && IS_DESKTOP && <IntelKeysCard />}
 
       {tab === 'users' && (
         <div className="mt-3 grid grid-cols-12 gap-3">
