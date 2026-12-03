@@ -1,8 +1,10 @@
-/* Phase 1 live API client — talks to the Go control-plane API.
+/* Phase 1 live API client — talks to the local Go control plane.
    Pages keep their mock-data path for demo mode; when a session is created
    through the live API they render real server data instead. */
 
-export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8081'
+import { apiRequest, API_URL } from './transport'
+
+export { API_URL }
 
 const TOKEN_KEY = 'aegis-live-token'
 
@@ -101,19 +103,21 @@ export function setToken(token: string | null) {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  const token = getToken()
-  if (token) headers.Authorization = `Bearer ${token}`
-  const res = await fetch(API_URL + path, { ...init, headers: { ...headers, ...init?.headers } })
-  if (!res.ok) {
-    let msg = `HTTP ${res.status}`
+  const method = init?.method ?? 'GET'
+  let body: unknown
+  if (init?.body) {
     try {
-      const body = (await res.json()) as { error?: string }
-      if (body.error) msg = body.error
-    } catch { /* keep status code message */ }
-    throw new Error(msg)
+      body = JSON.parse(String(init.body))
+    } catch {
+      body = init.body
+    }
   }
-  return (await res.json()) as T
+  const res = await apiRequest(method, path, body, getToken())
+  if (res.status < 200 || res.status >= 300) {
+    const b = res.body as { error?: string } | undefined
+    throw new Error(b?.error ?? `HTTP ${res.status}`)
+  }
+  return res.body as T
 }
 
 export const liveApi = {

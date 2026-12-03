@@ -24,3 +24,6 @@ deploy/backups/
 # misc
 .DS_Store
 Thumbs.db
+
+# desktop dev state
+.devdata/

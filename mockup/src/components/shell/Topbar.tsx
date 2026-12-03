@@ -5,6 +5,7 @@ import { useUi } from '../../stores/ui'
 import { cn } from '../../lib/cn'
 import { ago } from '../../lib/time'
 import { Avatar, Kbd } from '../ui'
+import { WindowControls } from './WindowControls'
 import { roleLabel } from '../../lib/rbac'
 import type { Notification } from '../../mock/types'
 
@@ -39,7 +40,10 @@ export function Topbar() {
   }
 
   return (
-    <header className="flex h-[52px] flex-none items-center gap-3 border-b border-border/60 px-4">
+    <header
+      data-tauri-drag-region
+      className="flex h-[52px] flex-none items-center gap-3 border-b border-border/60 px-4"
+    >
       <button
         onClick={() => setCmdk(true)}
         className="group flex h-8 max-w-[460px] flex-1 items-center gap-2 rounded-lg border border-border bg-bg px-2.5 text-[12px] text-fg-subtle hover:border-fg-subtle"
@@ -161,6 +165,8 @@ export function Topbar() {
             </>
           )}
         </div>
+
+        <WindowControls />
       </div>
     </header>
   )

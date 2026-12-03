@@ -1,0 +1,43 @@
+/* Single transport for the live API. In the browser build this is fetch();
+   in the packaged desktop app every call is a named-pipe frame handled by the
+   Go service. No TCP listener exists in either desktop path. */
+import { IS_DESKTOP, isTauri } from './desktop'
+
+export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8081'
+
+export type ApiResult = { status: number; body: unknown }
+
+export async function apiRequest(
+  method: string,
+  path: string,
+  body?: unknown,
+  token?: string | null,
+): Promise<ApiResult> {
+  if (IS_DESKTOP && isTauri()) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return invoke<ApiResult>('pipe_call', {
+      method,
+      path,
+      body: body === undefined ? null : JSON.stringify(body),
+    })
+  }
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const res = await fetch(API_URL + path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  let parsed: unknown = {}
+  if (text) {
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      parsed = { error: text }
+    }
+  }
+  return { status: res.status, body: parsed }
+}

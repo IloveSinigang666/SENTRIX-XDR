@@ -2,10 +2,10 @@
    pastel glow backdrop, pill inputs, split layout with a visual panel carrying
    floating glass widgets. Right panel is a pure-CSS product glimpse (no photo
    asset). Theme, demo roles and live-API mode behave exactly as before. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import {
-  Eye, EyeOff, LockKeyhole, MonitorPlay, Moon, Server, Shield, Sun, TriangleAlert, UserRound,
+  Eye, EyeOff, Loader2, LockKeyhole, MonitorPlay, Moon, Server, Shield, Sun, TriangleAlert, UserRound,
 } from 'lucide-react'
 import { useUi } from '../../stores/ui'
 import { seedUsers } from '../../mock/seed'
@@ -13,6 +13,7 @@ import { cn } from '../../lib/cn'
 import { Kbd } from '../ui'
 import { roleLabel } from '../../lib/rbac'
 import { liveApi, API_URL } from '../../lib/liveApi'
+import { probeService, IS_DESKTOP } from '../../lib/desktop'
 
 const DEMO = [
   { userId: 'U-01', role: 'admin' as const, blurb: 'Full access · users, audit, enrollment, response approval' },
@@ -33,11 +34,25 @@ export function LoginPage() {
   const [selected, setSelected] = useState(0)
   const [showPw, setShowPw] = useState(false)
   const [user, setUser] = useState(seedUsers[0].email)
-  const [pw, setPw] = useState('demo-password')
-  const [liveMode, setLiveMode] = useState(false)
+  const [pw, setPw] = useState(IS_DESKTOP ? 'aegis-demo' : 'demo-password')
+  const [liveMode, setLiveMode] = useState(IS_DESKTOP)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(false)
+  const [backend, setBackend] = useState<'starting' | 'ready' | 'down'>('starting')
   const pushToast = useUi((s) => s.pushToast)
+
+  /* Desktop shell: the app boots the bundled control plane in the background;
+     reflect that here instead of leaving the user guessing. */
+  useEffect(() => {
+    if (!IS_DESKTOP) return
+    let alive = true
+    void probeService().then((ok) => {
+      if (alive) setBackend(ok ? 'ready' : 'down')
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   if (session) return <Navigate to="/" replace />
 
@@ -128,6 +143,30 @@ export function LoginPage() {
               <Server size={13} /> Live API
             </button>
           </div>
+
+          {/* desktop shell: local control-plane boot status */}
+          {IS_DESKTOP && (
+            <div className="mt-3 flex items-center gap-1.5 rounded-lg border border-border bg-panel-2 px-2.5 py-1.5 text-[10.5px] text-fg-muted">
+              {backend === 'starting' && (
+                <>
+                  <Loader2 size={11} className="animate-spin text-accent" />
+                  Starting local backend…
+                </>
+              )}
+              {backend === 'ready' && (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+                  Local backend ready · <span className="font-mono">localhost:8081</span>
+                </>
+              )}
+              {backend === 'down' && (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-warn" />
+                  Backend unavailable — demo mode still works
+                </>
+              )}
+            </div>
+          )}
 
           {/* fields */}
           <div className="mt-5 space-y-3.5">

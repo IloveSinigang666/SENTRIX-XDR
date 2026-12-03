@@ -53,6 +53,8 @@ func (s *Server) Routes() http.Handler {
 			"http://localhost:5173", "http://127.0.0.1:5173", // vite dev (first choice)
 			"http://localhost:5174", "http://127.0.0.1:5174", // vite dev (port bumped when 5173 is taken)
 			"http://localhost:4173", "http://127.0.0.1:4173", // vite preview / playwright
+			"http://tauri.localhost", "https://tauri.localhost", // packaged desktop app (Tauri webview)
+			"tauri://localhost", // Tauri custom-scheme origins on non-Windows hosts
 		},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Authorization", "Content-Type"},

@@ -1,5 +1,7 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { useEffect } from 'react'
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { probeService, IS_DESKTOP } from './lib/desktop'
 import { Shell } from './components/shell/Shell'
 import { LoginPage } from './components/shell/Login'
 import { Overview } from './features/overview/Overview'
@@ -23,10 +25,18 @@ const queryClient = new QueryClient({
   },
 })
 
+/* The packaged desktop app is served from Tauri's asset protocol, where deep
+   links cannot be rewritten to index.html; hash routing keeps reloads safe. */
+const Router = IS_DESKTOP ? HashRouter : BrowserRouter
+
 export default function App() {
+  useEffect(() => {
+    if (IS_DESKTOP) void probeService()
+  }, [])
+
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <Router>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route element={<Shell />}>
@@ -47,7 +57,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
-      </BrowserRouter>
+      </Router>
     </QueryClientProvider>
   )
 }

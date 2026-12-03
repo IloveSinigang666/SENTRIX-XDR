@@ -1,0 +1,26 @@
+/* Desktop (Tauri) integration helpers. Everything here is a no-op in the
+   browser build, so the web mockup keeps its existing behaviour. */
+
+export const IS_DESKTOP = import.meta.env.VITE_DESKTOP === '1'
+
+export function isTauri(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+let probe: Promise<boolean> | null = null
+
+/** Ask the Rust shell whether the local control-plane service answers on its
+ *  named pipe. Cached; pass true to force a fresh probe. */
+export function probeService(force = false): Promise<boolean> {
+  if (!IS_DESKTOP || !isTauri()) return Promise.resolve(false)
+  if (probe && !force) return probe
+  probe = (async () => {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core')
+      return await invoke<boolean>('service_status')
+    } catch {
+      return false
+    }
+  })()
+  return probe
+}

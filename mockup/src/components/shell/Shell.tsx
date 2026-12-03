@@ -6,6 +6,7 @@ import { useUi } from '../../stores/ui'
 import { useData } from '../../stores/data'
 import { simulateTick } from '../../mock/api'
 import { liveApi, getToken, setToken } from '../../lib/liveApi'
+import { IS_DESKTOP } from '../../lib/desktop'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { GlobalSearch } from './GlobalSearch'
@@ -41,10 +42,12 @@ export function Shell() {
   const session = useUi((s) => s.session)
   const setCmdk = useUi((s) => s.setCmdk)
 
-  /* Restore a live API session after a page reload (JWT kept in localStorage). */
+  /* Restore a live session after a page reload: the web build uses the JWT in
+     localStorage, the desktop app asks the local service who it is. */
   useEffect(() => {
     const cur = useUi.getState().session
-    if (cur || !getToken()) return
+    if (cur) return
+    if (!IS_DESKTOP && !getToken()) return
     liveApi.me()
       .then((u) => useUi.getState().loginLive(u))
       .catch(() => setToken(null))
