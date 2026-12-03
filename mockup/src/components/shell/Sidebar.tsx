@@ -1,10 +1,12 @@
 import { NavLink } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import {
   Activity, FileText, Flame, GitBranch, Globe, LayoutDashboard, ListChecks, Monitor,
   PanelLeftClose, PanelLeftOpen, ScrollText, Search, Settings, Shield, ShieldAlert, Wrench,
 } from 'lucide-react'
 import { useUi } from '../../stores/ui'
 import { useData } from '../../stores/data'
+import { liveApi } from '../../lib/liveApi'
 import { IS_DESKTOP } from '../../lib/desktop'
 import { cn } from '../../lib/cn'
 import { Avatar } from '../ui'
@@ -33,9 +35,36 @@ export function Sidebar() {
   const incidents = useData((s) => s.incidents)
   const proposals = useData((s) => s.proposals)
 
-  const newDets = detections.filter((d) => d.status === 'new').length
-  const openIncs = incidents.filter((i) => i.status === 'open' || i.status === 'investigating').length
-  const pendingProps = proposals.filter((p) => p.status === 'pending').length
+  /* Live sessions count from the API; demo sessions from the mock store. */
+  const isLive = session?.source === 'live'
+  const { data: liveDets } = useQuery({
+    queryKey: ['live-badge-detections'],
+    queryFn: () => liveApi.detections({ status: 'new', limit: 1 }),
+    refetchInterval: 6000,
+    enabled: isLive,
+  })
+  const { data: liveInc } = useQuery({
+    queryKey: ['live-badge-incidents'],
+    queryFn: () => liveApi.incidents({ limit: 100 }),
+    refetchInterval: 6000,
+    enabled: isLive,
+  })
+  const { data: liveResp } = useQuery({
+    queryKey: ['live-badge-responses'],
+    queryFn: () => liveApi.responses(),
+    refetchInterval: 6000,
+    enabled: isLive,
+  })
+
+  const newDets = isLive
+    ? liveDets?.total ?? 0
+    : detections.filter((d) => d.status === 'new').length
+  const openIncs = isLive
+    ? (liveInc?.items ?? []).filter((i) => i.status === 'open' || i.status === 'investigating').length
+    : incidents.filter((i) => i.status === 'open' || i.status === 'investigating').length
+  const pendingProps = isLive
+    ? (liveResp?.items ?? []).filter((p) => p.status === 'pending').length
+    : proposals.filter((p) => p.status === 'pending').length
 
   const groups: NavGroup[] = [
     {

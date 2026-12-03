@@ -7,6 +7,7 @@ import { useData } from '../../stores/data'
 import { simulateTick } from '../../mock/api'
 import { liveApi, getToken, setToken } from '../../lib/liveApi'
 import { IS_DESKTOP } from '../../lib/desktop'
+import { startDetectionWatcher, stopDetectionWatcher } from '../../lib/notify'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { GlobalSearch } from './GlobalSearch'
@@ -105,6 +106,15 @@ export function Shell() {
     staleTime: 1000,
     retry: false,
   })
+
+  /* High/critical findings announce themselves while a live session runs
+     (bell feed + toast + Windows notification when unfocused). */
+  const liveSession = session?.source === 'live'
+  useEffect(() => {
+    if (liveSession) startDetectionWatcher()
+    else stopDetectionWatcher()
+    return () => stopDetectionWatcher()
+  }, [liveSession])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

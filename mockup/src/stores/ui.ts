@@ -124,6 +124,8 @@ export const useUi = create<UiState>()((set, get) => ({
         lastActive: Date.now(),
         source: 'live',
       },
+      // live feed starts clean — the detection watcher fills it with real events
+      notifications: [],
     })
     get().pushToast('ok', `Signed in as ${u.name}`, `Live API session · role: ${u.role}`)
   },

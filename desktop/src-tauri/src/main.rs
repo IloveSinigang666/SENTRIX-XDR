@@ -115,6 +115,7 @@ fn service_candidates(app: &tauri::AppHandle) -> Vec<std::path::PathBuf> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             // Bring the control plane up before the UI needs it: if a service
             // is registered, start it (works unelevated via the DACL);
