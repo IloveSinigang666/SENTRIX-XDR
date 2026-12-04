@@ -34,6 +34,7 @@ import (
 	"aegis/service/internal/actions"
 	"aegis/service/internal/bridge"
 	"aegis/service/internal/collector"
+	"aegis/service/internal/watchdog"
 	apisvc "aegis/service/internal/api"
 	"aegis/service/internal/pipe"
 	"aegis/service/internal/store"
@@ -238,6 +239,12 @@ func runCore(ctx context.Context, opts coreOptions) error {
 		}()
 		log.Printf("telemetry collection running (interval %s)", opts.interval)
 	}
+
+	/* self-protection watchdog: telemetry-gap + Sysmon disappearance
+	   self-ingestion (the behavioral detectors turn them into alerts) */
+	wd := watchdog.New(db, endpoint, opts.interval)
+	wd.SysmonInstalled = apisvc.SysmonInstalled
+	go wd.Run(ctx)
 
 	/* isolation auto-revert: expired containment windows lift on start and
 	   every minute thereafter (the locked 4h cap) */

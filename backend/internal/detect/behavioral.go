@@ -118,6 +118,10 @@ const (
 	BuiltinImageLoad      = "00000000-0000-0000-0000-00000000a013"
 	BuiltinRegistryRunKey = "00000000-0000-0000-0000-00000000a014"
 	BuiltinFileCanary     = "00000000-0000-0000-0000-00000000a015"
+	BuiltinTelemetryGap   = "00000000-0000-0000-0000-00000000a017"
+	BuiltinServiceStopped = "00000000-0000-0000-0000-00000000a018"
+	BuiltinSysmonState    = "00000000-0000-0000-0000-00000000a019"
+	BuiltinLogCleared     = "00000000-0000-0000-0000-00000000a01a"
 )
 
 var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
@@ -142,6 +146,10 @@ var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
 	BuiltinImageLoad:      {"high", "T1055.001", "System process loaded a DLL from a user-writable path"},
 	BuiltinRegistryRunKey: {"high", "T1547.001", "Registry Run-key persistence"},
 	BuiltinFileCanary:     {"high", "T1486", "Mass file writes (ransomware canary)"},
+	BuiltinTelemetryGap:   {"high", "T1562.001", "Security telemetry stopped flowing"},
+	BuiltinServiceStopped: {"high", "T1562.001", "Security service was stopped or crashed"},
+	BuiltinSysmonState:    {"high", "T1562.001", "Sysmon was stopped or reconfigured"},
+	BuiltinLogCleared:     {"high", "T1070.001", "Security log was cleared"},
 }
 
 // user-writable path fragments (lowercase) - classic dropper locations
@@ -185,7 +193,7 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	hits, err := e.st.RecentEventsByTypes(ctx,
 		[]string{"process_create", "net_connect", "logon_failed", "service_installed", "host_metrics",
 			"process_exit", "process_hiding", "remote_thread", "process_access", "image_load",
-			"registry_event", "file_write"},
+			"registry_event", "file_write", "sysmon_state", "system_event", "audit_cleared", "telemetry_gap"},
 		time.Now().Add(-behavioralWindow), 1500)
 	if err != nil {
 		return err
@@ -200,6 +208,7 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 
 	var procs, conns, failedLogons, serviceInstalls, hostMetrics, procExits, hiding []EventHit
 	var remoteThreads, procAccess, imageLoads, registryEvents, fileWrites []EventHit
+	var sysmonStates, systemEvents, auditCleared, telemetryGaps []EventHit
 	for _, h := range hits {
 		if h.EndpointID == "" || len(h.Payload) == 0 {
 			continue
@@ -232,6 +241,14 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			registryEvents = append(registryEvents, h)
 		case "file_write":
 			fileWrites = append(fileWrites, h)
+		case "sysmon_state":
+			sysmonStates = append(sysmonStates, h)
+		case "system_event":
+			systemEvents = append(systemEvents, h)
+		case "audit_cleared":
+			auditCleared = append(auditCleared, h)
+		case "telemetry_gap":
+			telemetryGaps = append(telemetryGaps, h)
 		}
 	}
 
@@ -322,6 +339,22 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			}
 		case BuiltinFileCanary:
 			if err := e.detFileCanary(ctx, fileWrites, excl); err != nil {
+				return err
+			}
+		case BuiltinTelemetryGap:
+			if err := e.detTelemetryGap(ctx, telemetryGaps); err != nil {
+				return err
+			}
+		case BuiltinServiceStopped:
+			if err := e.detServiceStopped(ctx, systemEvents); err != nil {
+				return err
+			}
+		case BuiltinSysmonState:
+			if err := e.detSysmonState(ctx, sysmonStates); err != nil {
+				return err
+			}
+		case BuiltinLogCleared:
+			if err := e.detLogCleared(ctx, auditCleared); err != nil {
 				return err
 			}
 		}
@@ -2103,6 +2136,229 @@ func (e *Engine) detFileCanary(ctx context.Context, hits []EventHit, excl *exclu
 		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": k.ep, "sev": meta.sev})
 		log.Printf("detect: %s - %s (%d files)", meta.title, baseName(k.image), n)
 		fired[k] = true
+	}
+	return nil
+}
+
+/* ---- self-protection detectors (G2-G5). Telemetry silence, service
+   tampering, Sysmon state changes and audit-log clearing all mean someone
+   is trying to blind the EDR before doing something worse. ---- */
+
+// detTelemetryGap (G2): the service's own watchdog self-ingests this event
+// when the collector went quiet while it was flowing before - classic
+// "pause the AV before executing" behavior.
+func (e *Engine) detTelemetryGap(ctx context.Context, hits []EventHit) error {
+	meta := behavioralRuleMeta[BuiltinTelemetryGap]
+	fired := map[string]bool{}
+	for _, h := range hits {
+		if fired[h.EndpointID] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinTelemetryGap, h.EndpointID, "telemetry")
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		var m map[string]any
+		_ = json.Unmarshal(h.Payload, &m)
+		evidence, _ := json.Marshal(map[string]any{
+			"lastEventAt": strField(m, "lastEventAt"),
+			"silenceSec":  strField(m, "silenceSec"),
+			"observedAt":  h.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinTelemetryGap),
+			EndpointID: h.EndpointID,
+			Subject:    "telemetry",
+			Sev:        meta.sev,
+			Confidence: 90,
+			Title:      meta.title,
+			Description: "The collector stopped producing telemetry while it was flowing before - someone or something paused, crashed or blinded the agent. Silence is itself a detection: check what ran just before it went quiet.",
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinTelemetryGap); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s on %s", meta.title, h.EndpointID)
+		fired[h.EndpointID] = true
+	}
+	return nil
+}
+
+// detServiceStopped (G3): Service Control Manager reported a security
+// service terminating unexpectedly (7034) or crashing (7031) - ours or
+// Sysmon's. Graceful stops via services.msc show as 7036 (not matched).
+func (e *Engine) detServiceStopped(ctx context.Context, hits []EventHit) error {
+	meta := behavioralRuleMeta[BuiltinServiceStopped]
+	fired := map[string]bool{}
+	for _, h := range hits {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		if !strings.Contains(strings.ToLower(strField(m, "provider")), "service control manager") {
+			continue
+		}
+		evID := strField(m, "eventId", "EventID")
+		if evID != "7031" && evID != "7034" {
+			continue
+		}
+		svcName := strings.ToLower(strField(m, "param1") + " " + strField(m, "param2"))
+		if !strings.Contains(svcName, "aegis") && !strings.Contains(svcName, "sysmon") && !strings.Contains(svcName, "kyo") {
+			continue
+		}
+		dedupKey := h.EndpointID + "|" + evID + "|" + strField(m, "recordId")
+		if fired[dedupKey] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinServiceStopped, h.EndpointID, "service-tamper")
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"service":    strField(m, "param1"),
+			"eventId":    evID,
+			"provider":   strField(m, "provider"),
+			"observedAt": h.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinServiceStopped),
+			EndpointID: h.EndpointID,
+			Subject:    "service-tamper",
+			Sev:        meta.sev,
+			Confidence: 85,
+			Title:      meta.title,
+			Description: fmt.Sprintf(
+				"The %s service terminated unexpectedly or crashed (event %s). Security tooling does not crash by accident - check for kill attempts, driver conflicts or tampering immediately before this event.",
+				strField(m, "param1"), evID),
+			Evidence: evidence,
+			Mitre:    meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinServiceStopped); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s (event %s)", meta.title, strField(m, "param1"), evID)
+		fired[dedupKey] = true
+	}
+	return nil
+}
+
+// detSysmonState (G4): Sysmon logged a service state change or its config
+// changed - stopping or reconfiguring Sysmon (dropping EIDs from capture)
+// is a standard anti-forensics move.
+func (e *Engine) detSysmonState(ctx context.Context, hits []EventHit) error {
+	meta := behavioralRuleMeta[BuiltinSysmonState]
+	fired := map[string]bool{}
+	for _, h := range hits {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		evID := strField(m, "eventId", "EventID")
+		state := strField(m, "State", "state")
+		changed := evID == "16" || (evID == "4" && strings.EqualFold(state, "stopped")) || state == "Stopped"
+		if !changed {
+			continue
+		}
+		if fired[h.EndpointID] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinSysmonState, h.EndpointID, "sysmon")
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		what := "stopped"
+		if evID == "16" {
+			what = "reconfigured"
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"eventId":    evID,
+			"state":      state,
+			"source":     strField(m, "source"),
+			"observedAt": h.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinSysmonState),
+			EndpointID: h.EndpointID,
+			Subject:    "sysmon",
+			Sev:        meta.sev,
+			Confidence: 80,
+			Title:      meta.title,
+			Description: fmt.Sprintf(
+				"Sysmon was %s. Its kernel telemetry feeds the injection, remote-thread, image-load and persistence detectors - without it those go dark. Verify who changed it and restore the service.", what),
+			Evidence: evidence,
+			Mitre:    meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinSysmonState); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s (%s)", meta.title, what)
+		fired[h.EndpointID] = true
+	}
+	return nil
+}
+
+// detLogCleared (G5): Security event 1102 - the audit log was cleared.
+// Attackers wipe the trail right after (or before) acting.
+func (e *Engine) detLogCleared(ctx context.Context, hits []EventHit) error {
+	meta := behavioralRuleMeta[BuiltinLogCleared]
+	fired := map[string]bool{}
+	for _, h := range hits {
+		if fired[h.EndpointID] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinLogCleared, h.EndpointID, "security-log")
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"eventId":    "1102",
+			"observedAt": h.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinLogCleared),
+			EndpointID: h.EndpointID,
+			Subject:    "security-log",
+			Sev:        meta.sev,
+			Confidence: 90,
+			Title:      meta.title,
+			Description: "The Windows Security log was cleared (event 1102). Log wiping is anti-forensics: correlate everything that happened in the minutes before the clear, and review who had admin rights on this machine.",
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinLogCleared); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s on %s", meta.title, h.EndpointID)
+		fired[h.EndpointID] = true
 	}
 	return nil
 }
