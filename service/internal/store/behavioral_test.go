@@ -12,7 +12,7 @@ import (
 // The reverse-shell acceptance test: an unsigned exe phones home to an
 // attacker IP -> critical detection (and, with a second signal, an incident).
 // A NEW attack instance (new pid) opens a NEW detection even while the first
-// is open — dedup is per process instance, not per endpoint.
+// is open - dedup is per process instance, not per endpoint.
 func TestBehavioralUnsignedNet(t *testing.T) {
 	db := openTest(t)
 	ctx := context.Background()
@@ -85,7 +85,7 @@ func TestBehavioralUnsignedNet(t *testing.T) {
 	}
 
 	// a NEW attack instance (new pid) opens a NEW detection even while the
-	// first is still open — every attack attempt streams to SOAR/webhooks
+	// first is still open - every attack attempt streams to SOAR/webhooks
 	now2 := time.Now().UTC()
 	proc2, _ := json.Marshal(map[string]any{
 		"Pid": "9100", "Image": `C:\Users\rene\Downloads\svc2.exe`,

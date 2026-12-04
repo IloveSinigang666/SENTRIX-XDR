@@ -68,7 +68,7 @@ func RunLoop(ctx context.Context, opts Options, sink Sink) error {
 		opts.Bookmarks = map[string]uint64{}
 	}
 
-	// skip channels this machine cannot read (missing Sysmon, non-admin Security…)
+	// skip channels this machine cannot read (missing Sysmon, non-admin Security...)
 	var active []Channel
 	for _, c := range opts.Channels {
 		if wel.ChannelExists(c.Name) {
@@ -79,7 +79,7 @@ func RunLoop(ctx context.Context, opts Options, sink Sink) error {
 		}
 	}
 	if len(active) == 0 {
-		opts.logf("warning: no readable channels — heartbeats only")
+		opts.logf("warning: no readable channels - heartbeats only")
 	}
 
 	PrimeMetrics()
@@ -141,7 +141,7 @@ func runCycle(ctx context.Context, opts *Options, sink Sink, collectors []Collec
 	for i := range collectors {
 		evs2, bm, err := collectors[i].Collect(opts.Bookmarks[collectors[i].Channel.Name])
 		if err != nil {
-			// channel rotated, locked or a parse issue — log it so failures
+			// channel rotated, locked or a parse issue - log it so failures
 			// are visible; retry next cycle.
 			opts.logf("collect %q: %v", collectors[i].Channel.Name, err)
 			continue
@@ -156,7 +156,7 @@ func runCycle(ctx context.Context, opts *Options, sink Sink, collectors []Collec
 		evs = append(evs, evs2...)
 	}
 
-	/* live process table → process_create telemetry (works without Sysmon/4688) */
+	/* live process table -> process_create telemetry (works without Sysmon/4688) */
 	var images map[uint32]string
 	if tracker != nil {
 		procs := tracker.Scan()
@@ -167,7 +167,7 @@ func runCycle(ctx context.Context, opts *Options, sink Sink, collectors []Collec
 		images = tracker.Images()
 	}
 
-	/* established TCP connections → net_connect telemetry */
+	/* established TCP connections -> net_connect telemetry */
 	if conns != nil {
 		nets := conns.Scan(images)
 		for i := range nets {

@@ -70,7 +70,7 @@ func TestWebhookEnvelopeAndSignature(t *testing.T) {
 	if err := engine.RunOnce(ctx); err != nil {
 		t.Fatalf("run once: %v", err)
 	}
-	// deliveries are async — wait for the receiver to see the POST
+	// deliveries are async - wait for the receiver to see the POST
 	select {
 	case <-delivered:
 	case <-time.After(8 * time.Second):
@@ -85,7 +85,7 @@ func TestWebhookEnvelopeAndSignature(t *testing.T) {
 		t.Fatalf("delivered to wrong path: %s", gotPath)
 	}
 
-	// signature: bare HMAC-SHA256(secret, body) — SOAR scheme 2
+	// signature: bare HMAC-SHA256(secret, body) - SOAR scheme 2
 	mac := hmac.New(sha256.New, []byte("testsecret"))
 	mac.Write(gotBody)
 	if !hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(gotSig)) {
@@ -118,7 +118,7 @@ func TestWebhookEnvelopeAndSignature(t *testing.T) {
 	}
 
 	// the delivery attempt is recorded for the UI (the stats write lands
-	// shortly after the response — poll rather than assume)
+	// shortly after the response - poll rather than assume)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		ws, _ := db.ListWebhooks(ctx)

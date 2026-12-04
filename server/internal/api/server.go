@@ -30,7 +30,7 @@ type Server struct {
 	cfg   config.Config
 	store Store
 	// Executor, when set, performs approved response actions for real (the
-	// desktop service). The lab deployment leaves it nil — simulated stepper.
+	// desktop service). The lab deployment leaves it nil - simulated stepper.
 	Executor respond.Executor
 	// LiftHook, when set, replaces respond.LiftIsolation so the desktop can
 	// remove real firewall rules together with the inventory flag.

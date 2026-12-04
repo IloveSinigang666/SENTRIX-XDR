@@ -27,7 +27,7 @@ type ResponseAction struct {
 	Status     string          `json:"status"`
 	Steps      []string        `json:"steps"`
 	StepIdx    int             `json:"stepIdx"`
-	Params     json.RawMessage `json:"params,omitempty"` // kind-specific targets (pid, path, username…)
+	Params     json.RawMessage `json:"params,omitempty"` // kind-specific targets (pid, path, username...)
 	Error      string          `json:"error,omitempty"`  // real-execution failure reason
 	ProposedBy string          `json:"proposedBy"`
 	DecidedBy  *string `json:"decidedBy,omitempty"`

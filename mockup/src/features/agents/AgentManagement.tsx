@@ -244,7 +244,7 @@ export function AgentManagement() {
                         </td>
                         <td className="px-2.5 py-2"><Mono className="text-[10px] text-fg-subtle">{fmtTime(e.createdAt)}</Mono></td>
                         <td className="px-2.5 py-2"><Mono className="text-[10px] text-fg-subtle">{expired ? 'expired' : fmtTime(e.expiresAt)}</Mono></td>
-                        <td className="px-2.5 py-2">{e.hostname ? <span className="font-mono text-[10.5px] text-fg-muted">{e.hostname}</span> : <span className="text-[10px] text-fg-subtle">—</span>}</td>
+                        <td className="px-2.5 py-2">{e.hostname ? <span className="font-mono text-[10.5px] text-fg-muted">{e.hostname}</span> : <span className="text-[10px] text-fg-subtle">-</span>}</td>
                         <td className="px-2.5 py-2 text-right">
                           {e.status === 'pending' && !expired && (
                             <Button size="sm" variant="danger" className="!px-1.5 !py-0.5 !text-[10px]" disabled={!isAdmin} onClick={() => revokeEnrollment(e.id, actor)}>
@@ -291,7 +291,7 @@ export function AgentManagement() {
           </div>
         </div>
         <div className="mt-3 text-[10.5px] text-fg-subtle">
-          Target: <Mono>{revokeTarget?.id}</Mono> · {revokeTarget?.os} · last heartbeat {revokeTarget ? ago(revokeTarget.lastHeartbeat) : '—'}
+          Target: <Mono>{revokeTarget?.id}</Mono> · {revokeTarget?.os} · last heartbeat {revokeTarget ? ago(revokeTarget.lastHeartbeat) : '-'}
         </div>
       </Modal>
 

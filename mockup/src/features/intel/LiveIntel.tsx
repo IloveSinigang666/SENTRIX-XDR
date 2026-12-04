@@ -223,7 +223,7 @@ export function LiveIntel() {
         <StatCard label="Suspicious" value={suspicious} sub="needs analyst validation" icon={<HelpCircle size={13} />} valueClass={suspicious ? 'text-warn' : undefined} />
         <StatCard
           label="Providers keyed"
-          value={providers ? `${providers.items.filter((p) => p.enabled).length}/${providers.items.length}` : isAdmin ? '—' : 'admin'}
+          value={providers ? `${providers.items.filter((p) => p.enabled).length}/${providers.items.length}` : isAdmin ? '-' : 'admin'}
           sub="env: ABUSEIPDB_API_KEY · OTX_API_KEY · …"
           icon={<Zap size={13} />}
         />
@@ -350,7 +350,7 @@ export function LiveIntel() {
           )}
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-dashed border-border p-2.5 text-[10.5px] text-fg-subtle">
             <Zap size={13} className="flex-none" />
-            Coverage gaps are candidates for new Sigma rules — use Detection Rules to create and enable them.
+            Coverage gaps are candidates for new Sigma rules - use Detection Rules to create and enable them.
           </div>
         </div>
       )}
@@ -410,7 +410,7 @@ export function LiveIntel() {
                       { k: 'Type', v: result.type, mono: true },
                       { k: 'Confidence', v: `${result.confidence}%` },
                       { k: 'Sources', v: result.sources.length ? result.sources.join(', ') : 'none' },
-                      { k: 'Context', v: result.context || '—' },
+                      { k: 'Context', v: result.context || '-' },
                     ]}
                   />
                 </div>
@@ -431,7 +431,7 @@ export function LiveIntel() {
         </div>
       )}
 
-      {/* IOC detail drawer — observations are real queries */}
+      {/* IOC detail drawer - observations are real queries */}
       <Drawer
         open={!!selected}
         onClose={() => setSelected(null)}
@@ -510,7 +510,7 @@ function ProviderCard({ p }: { p: IocProvider }) {
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 text-[10.5px]">
         <div><div className="text-fg-subtle">Environment key</div><Mono className="text-fg-muted">{p.envKey}</Mono></div>
-        <div><div className="text-fg-subtle">Status</div><div className={p.enabled ? 'text-ok' : 'text-warn'}>{p.enabled ? 'real provider calls enabled' : 'disabled — enrich flags SIM'}</div></div>
+        <div><div className="text-fg-subtle">Status</div><div className={p.enabled ? 'text-ok' : 'text-warn'}>{p.enabled ? 'real provider calls enabled' : 'disabled - enrich flags SIM'}</div></div>
       </div>
     </div>
   )
@@ -552,7 +552,7 @@ function IocDetail({ ioc, onNavigate }: { ioc: LiveIoc; onNavigate: (path: strin
       <div className="mt-4">
         <KV
           rows={[
-            { k: 'Context', v: ioc.context || '—' },
+            { k: 'Context', v: ioc.context || '-' },
             { k: 'Source', v: ioc.source, mono: true },
             { k: 'First seen', v: ioc.firstSeen, mono: true },
           ]}

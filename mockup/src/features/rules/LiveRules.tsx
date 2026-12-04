@@ -68,7 +68,7 @@ export function LiveRules() {
   const toggle = async (r: LiveRule) => {
     try {
       await liveApi.setRuleEnabled(r.id, !r.enabled)
-      pushToast('ok', r.enabled ? 'Rule disabled' : 'Rule enabled', `${r.name} — engine picks it up within 20s`)
+      pushToast('ok', r.enabled ? 'Rule disabled' : 'Rule enabled', `${r.name} - engine picks it up within 20s`)
       await refetch()
     } catch (e) {
       pushToast('err', 'Update failed', e instanceof Error ? e.message : 'unknown error')
@@ -79,7 +79,7 @@ export function LiveRules() {
     setBusy(true)
     try {
       const rule = await liveApi.importSigma(sigma)
-      pushToast('ok', 'Sigma rule imported', `${rule.name} — created disabled; enable it to arm the engine`)
+      pushToast('ok', 'Sigma rule imported', `${rule.name} - created disabled; enable it to arm the engine`)
       setImportOpen(false)
       await refetch()
     } catch (e) {
@@ -101,7 +101,7 @@ export function LiveRules() {
         content: JSON.stringify({ match: { type: evType, field, op, value } }),
         spec: { match: { type: evType, field, op, value } },
       })
-      pushToast('ok', 'Rule created', `${rule.name} — disabled until you arm it`)
+      pushToast('ok', 'Rule created', `${rule.name} - disabled until you arm it`)
       setCreateOpen(false)
       setName('')
       setValue('')
@@ -228,7 +228,7 @@ export function LiveRules() {
             </div>
             <div className="mt-4">
               <SectionTitle>Source</SectionTitle>
-              <pre className="max-h-72 overflow-auto rounded-lg border border-border bg-bg p-3 font-mono text-[10.5px] leading-relaxed text-fg-muted">{selected.content || '—'}</pre>
+              <pre className="max-h-72 overflow-auto rounded-lg border border-border bg-bg p-3 font-mono text-[10.5px] leading-relaxed text-fg-muted">{selected.content || '-'}</pre>
             </div>
             <div className="mt-4 rounded-lg border border-dashed border-border p-2.5 text-[10px] leading-snug text-fg-subtle">
               The engine compiles the spec into a SQL predicate over the events table. Threshold rules additionally group by endpoint inside a time window.
@@ -303,7 +303,7 @@ export function LiveRules() {
         />
         <div className={cn('mt-2 rounded-lg border border-dashed p-2.5 text-[10.5px] leading-snug', canWrite ? 'border-border text-fg-subtle' : 'border-warn/50 text-warn')}>
           {canWrite
-            ? 'Imported rules are created DISABLED — enabling arms the engine. Unsupported selection modifiers are rejected with a reason.'
+            ? 'Imported rules are created DISABLED - enabling arms the engine. Unsupported selection modifiers are rejected with a reason.'
             : 'Sigma import requires the analyst or admin role.'}
         </div>
         {rules.some((r) => r.format === 'sigma') && (

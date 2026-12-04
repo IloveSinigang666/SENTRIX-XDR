@@ -1,6 +1,6 @@
 package store
 
-// Incidents, reports and the process graph — SQLite port of
+// Incidents, reports and the process graph - SQLite port of
 // server/internal/store/investigate.go. The Postgres LATERAL/unnest
 // placeholder-name lookups become correlated LIMIT-1 seeks per (PID, field),
 // served by the expression indexes in the schema.
@@ -182,7 +182,7 @@ func (s *DB) CorrelateDetections(ctx context.Context) (created, joined int, err 
 			"ts":   nowRFC3339(),
 			"who":  "correlation-engine",
 			"kind": "status",
-			"text": fmt.Sprintf("Incident opened — %d open detections correlated on this endpoint", len(items)),
+			"text": fmt.Sprintf("Incident opened - %d open detections correlated on this endpoint", len(items)),
 		}})
 		_, err = s.sql.ExecContext(ctx, `INSERT INTO incidents
 			(id, title, sev, status, endpoint_ids, detection_ids, summary, timeline, opened_at, updated_at)
@@ -381,7 +381,7 @@ func (s *DB) ProcessGraph(ctx context.Context, endpointID string, limit int) (Pr
 func procKey(p map[string]any) string {
 	// Child PID. Field precedence matters: the agent snapshot uses "Pid",
 	// Sysmon EID 1 uses "ProcessId" (decimal), while 4688 identifies the new
-	// process as "NewProcessId" — its "ProcessId" is the CREATING process.
+	// process as "NewProcessId" - its "ProcessId" is the CREATING process.
 	if pid := numStr(p, "Pid", "NewProcessId", "ProcessId", "PID", "pid"); pid != "" && pid != "0" {
 		return "pid:" + pid
 	}
@@ -393,13 +393,13 @@ func procKey(p map[string]any) string {
 
 func parentKey(p map[string]any) string {
 	// Parent PID: agent snapshot "ParentPid", Sysmon "ParentProcessId", and
-	// 4688 "ProcessId" (the creator's PID — matched last on purpose).
+	// 4688 "ProcessId" (the creator's PID - matched last on purpose).
 	if ppid := numStr(p, "ParentPid", "ParentProcessId", "PPID", "ppid", "ProcessId"); ppid != "" && ppid != "0" {
 		return "pid:" + ppid
 	}
 	// Parent image: Sysmon/agent "ParentImage", Windows 11 4688
 	// "ParentProcessName", legacy ECS "Creator_Process_Name", classic 4688
-	// "ProcessName" — all identify the creating process.
+	// "ProcessName" - all identify the creating process.
 	if parent := str(p, "ParentImage", "ParentProcessName", "Creator_Process_Name", "ProcessName", "parent"); parent != "" {
 		return "img:" + strings.ToLower(parent)
 	}
@@ -712,7 +712,7 @@ func str(m map[string]any, keys ...string) string {
 // numStr renders a JSON number or numeric string as a plain decimal string.
 // Payload PIDs arrive as float64 after unmarshalling into map[string]any.
 // Windows Event Log PIDs are hex strings ("0x55f8"), so they are normalised
-// to decimal here — otherwise 4688/Sysmon keys would never match the decimal
+// to decimal here - otherwise 4688/Sysmon keys would never match the decimal
 // PIDs in the agent's snapshot payloads.
 func numStr(m map[string]any, keys ...string) string {
 	for _, k := range keys {
@@ -738,7 +738,7 @@ func numStr(m map[string]any, keys ...string) string {
 	return ""
 }
 
-// decStr converts "0x…"-style hex values (Windows Event Log PIDs and logon
+// decStr converts "0x..."-style hex values (Windows Event Log PIDs and logon
 // ids) to plain decimal; anything else passes through unchanged.
 func decStr(s string) string {
 	if len(s) > 2 && (s[:2] == "0x" || s[:2] == "0X") {

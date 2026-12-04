@@ -64,13 +64,13 @@ export function SettingsPage() {
     <div>
       <PageHead
         title="Settings"
-        sub={`Signed in as ${session?.name ?? '—'} · ${session ? roleLabel(session.role) : 'signed out'} · preferences are session-local (SIM)`}
+        sub={`Signed in as ${session?.name ?? '-'} · ${session ? roleLabel(session.role) : 'signed out'} · preferences are session-local (SIM)`}
       />
 
       <div className="mb-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
         <StatCard label="Workspace" value="BLUE lab" sub="tenant · simulated" icon={<ShieldCheck size={13} />} />
         <StatCard label="Users" value={users.length} sub={`${users.filter((u) => u.status === 'active').length} active`} icon={<Users size={13} />} />
-        <StatCard label="Your role" value={session?.role ?? '—'} sub={session ? roleLabel(session.role) : ''} icon={<UserRound size={13} />} valueClass="capitalize" />
+        <StatCard label="Your role" value={session?.role ?? '-'} sub={session ? roleLabel(session.role) : ''} icon={<UserRound size={13} />} valueClass="capitalize" />
         <StatCard label="Theme" value={theme} sub="persisted to localStorage" icon={<Palette size={13} />} valueClass="capitalize" />
       </div>
 
@@ -93,10 +93,10 @@ export function SettingsPage() {
             <div className="mt-3">
               <KV
                 rows={[
-                  { k: 'Name', v: session?.name ?? '—' },
-                  { k: 'Email', v: session?.email ?? '—', mono: true },
-                  { k: 'Role', v: session ? roleLabel(session.role) : '—' },
-                  { k: 'Last active', v: session ? ago(session.lastActive) : '—' },
+                  { k: 'Name', v: session?.name ?? '-' },
+                  { k: 'Email', v: session?.email ?? '-', mono: true },
+                  { k: 'Role', v: session ? roleLabel(session.role) : '-' },
+                  { k: 'Last active', v: session ? ago(session.lastActive) : '-' },
                   { k: 'Session', v: 'client-side demo · no real authentication' },
                 ]}
               />
@@ -192,7 +192,7 @@ export function SettingsPage() {
                 { k: 'high' as const, label: 'High-severity detections', desc: 'Toast + feed item for high severity.' },
                 { k: 'degraded' as const, label: 'Provider / agent degradation', desc: 'Feed item when feeds or agents degrade.' },
                 { k: 'digest' as const, label: 'Daily digest', desc: 'Summary of triage activity (simulated).' },
-                { k: 'desktop' as const, label: 'Desktop notifications', desc: 'Not implemented — display only.' },
+                { k: 'desktop' as const, label: 'Desktop notifications', desc: 'Not implemented - display only.' },
               ]).map((n) => (
                 <div key={n.k} className="flex items-center justify-between border-b border-border/60 py-2.5 last:border-0">
                   <div>
@@ -234,7 +234,7 @@ export function SettingsPage() {
               </Field>
             </div>
             <div className="flex items-center justify-between border-b border-border/60 py-2.5">
-              <div><div className="text-[11.5px] font-medium">Auto-create ticket on critical incident</div><div className="text-[10px] text-fg-subtle">Display only — no ticketing integration.</div></div>
+              <div><div className="text-[11.5px] font-medium">Auto-create ticket on critical incident</div><div className="text-[10px] text-fg-subtle">Display only - no ticketing integration.</div></div>
               <Toggle checked={defaults.autoTicket} onChange={(v) => setDefaults((d) => ({ ...d, autoTicket: v }))} />
             </div>
             <div className="flex items-center justify-between border-b border-border/60 py-2.5">
@@ -247,7 +247,7 @@ export function SettingsPage() {
             <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><SlidersHorizontal size={13} /> Current simulation behavior</div>
             <div className="mt-2 space-y-1.5 text-[11px] text-fg-muted">
               <div className="flex justify-between border-b border-border/60 py-1"><span>Ingest interval</span><Mono>~6 s</Mono></div>
-              <div className="flex justify-between border-b border-border/60 py-1"><span>Events per tick</span><Mono>1–3 + beacon</Mono></div>
+              <div className="flex justify-between border-b border-border/60 py-1"><span>Events per tick</span><Mono>1-3 + beacon</Mono></div>
               <div className="flex justify-between border-b border-border/60 py-1"><span>New detection cadence</span><Mono>every ~6 ticks</Mono></div>
               <div className="flex justify-between border-b border-border/60 py-1"><span>Seeded detections</span><Mono>22 current</Mono></div>
               <div className="flex justify-between py-1"><span>Seeded endpoints</span><Mono>10</Mono></div>

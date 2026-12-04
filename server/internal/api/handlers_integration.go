@@ -69,14 +69,14 @@ func (s *Server) handleProposeResponse(w http.ResponseWriter, r *http.Request) {
 	u, _ := UserFromCtx(r.Context())
 	title := in.Title
 	if title == "" {
-		title = in.Kind + " — " + in.EndpointID
+		title = in.Kind + " - " + in.EndpointID
 	}
 	id, err := respond.Propose(r.Context(), s.store, in.Kind, in.EndpointID, title, in.Detail, in.Params, u.Email)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.audit(r, "RESPONSE_PROPOSE", in.Kind+" · "+in.EndpointID, "success")
+	s.audit(r, "RESPONSE_PROPOSE", in.Kind+" - "+in.EndpointID, "success")
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "status": "pending"})
 }
 
@@ -209,7 +209,7 @@ func (s *Server) handleBench(w http.ResponseWriter, r *http.Request) {
 	n, _ := strconv.Atoi(r.URL.Query().Get("events"))
 	endpointID, err := s.store.FirstEndpointID(r.Context())
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "no endpoints enrolled — enroll a host or run eventgen first")
+		writeErr(w, http.StatusBadRequest, "no endpoints enrolled - enroll a host or run eventgen first")
 		return
 	}
 	res, err := s.store.BenchIngest(r.Context(), endpointID, n)

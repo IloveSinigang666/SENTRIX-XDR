@@ -46,7 +46,7 @@ func SnapshotProcesses() ([]ProcessInfo, error) {
 	out := make([]ProcessInfo, 0, 256)
 	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
 		if e.ProcessID == 0 {
-			continue // System Idle Process — not useful as a graph node
+			continue // System Idle Process - not useful as a graph node
 		}
 		p := ProcessInfo{PID: e.ProcessID, PPID: e.ParentProcessID}
 		p.Image, p.User, p.Started = inspectProcess(e.ProcessID)
@@ -395,7 +395,7 @@ func (t *ProcTracker) Scan() []InEvent {
 		current[p.PID] = p.Image
 		if p.Parent == "" && p.PPID != 0 && p.PPID != p.PID {
 			// Parent absent from the live table: it exited since the last
-			// scan — fall back to the tracker's pid->image memory.
+			// scan - fall back to the tracker's pid->image memory.
 			if m, ok := t.memory[p.PPID]; ok {
 				p.Parent = m
 			}

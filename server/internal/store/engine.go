@@ -161,7 +161,7 @@ func (s *Store) RecentEventsByTypes(ctx context.Context, types []string, since t
 }
 
 // HasOpenDetection reports whether an open detection already exists for the
-// (rule, endpoint) pair — subject-scoped when a subject is given.
+// (rule, endpoint) pair - subject-scoped when a subject is given.
 func (s *Store) HasOpenDetection(ctx context.Context, ruleID, endpointID, subject string) (bool, error) {
 	q := `SELECT 1 FROM detections
 		WHERE rule_id = $1 AND endpoint_id = $2 AND status IN ('new','in_progress')`

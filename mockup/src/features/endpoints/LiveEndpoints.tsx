@@ -109,7 +109,7 @@ export function LiveEndpoints() {
                           <OnlineDot online={e.status === 'online'} />
                           <div className="min-w-0">
                             <div className="truncate text-[12.5px] font-semibold">{e.hostname}</div>
-                            <div className="font-mono text-[10px] text-fg-subtle">{e.ip ?? '—'} · {e.os}</div>
+                            <div className="font-mono text-[10px] text-fg-subtle">{e.ip ?? '-'} · {e.os}</div>
                           </div>
                           {e.isolated && <ShieldOff size={11} className="text-err" />}
                         </div>

@@ -16,7 +16,7 @@ import {
 const STATUSES = ['all', 'open', 'investigating', 'contained', 'closed'] as const
 
 /* Legacy correlated incidents stored a JSON object in `summary` and timeline
-   entries without `text` — render those as their human equivalents. */
+   entries without `text` - render those as their human equivalents. */
 function summaryText(s: string | undefined): string {
   if (!s) return 'No summary.'
   const t = s.trim()
@@ -276,7 +276,7 @@ export function LiveIncidents() {
                     <div className="mt-2 flex gap-2">
                       <input
                         className={inputCls}
-                        placeholder={canWrite ? 'Add an incident note…' : 'Read-only role — notes disabled'}
+                        placeholder={canWrite ? 'Add an incident note…' : 'Read-only role - notes disabled'}
                         disabled={!canWrite}
                         value={note}
                         onChange={(e) => setNote(e.target.value)}

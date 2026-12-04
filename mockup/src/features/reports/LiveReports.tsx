@@ -38,7 +38,7 @@ export function LiveReports() {
   const canWrite = can(session?.role, 'write')
 
   const [type, setType] = useState('posture')
-  const [name, setName] = useState(`Security posture — ${fmtDate(Date.now())}`)
+  const [name, setName] = useState(`Security posture - ${fmtDate(Date.now())}`)
   const [open, setOpen] = useState<LiveReport | null>(null)
   const [busy, setBusy] = useState(false)
   const [delivery, setDelivery] = useState(() => {
@@ -59,8 +59,8 @@ export function LiveReports() {
     setBusy(true)
     try {
       const rep = await liveApi.createReport(name.trim(), type)
-      pushToast('ok', 'Report generated', `${rep.name} — built from live database tables`)
-      setName(`${TYPE_META[type].label} — ${fmtDate(Date.now())}`)
+      pushToast('ok', 'Report generated', `${rep.name} - built from live database tables`)
+      setName(`${TYPE_META[type].label} - ${fmtDate(Date.now())}`)
       await refetch()
       setOpen(rep)
     } catch (e) {
@@ -117,7 +117,7 @@ export function LiveReports() {
         <StatCard label="Generated reports" value={reports.length} sub="stored in Postgres" icon={<FileText size={13} />} />
         <StatCard label="Report types" value={TYPES.length} sub="server-side builders" icon={<BarChart3 size={13} />} />
         <StatCard label="Stored volume" value={`${(totalChars / 1024).toFixed(1)} KB`} sub="report body text" icon={<FileText size={13} />} />
-        <StatCard label="Latest" value={reports[0] ? ago(new Date(reports[0].createdAt).getTime()) : '—'} sub={reports[0]?.name ?? 'no reports yet'} icon={<CalendarClock size={13} />} />
+        <StatCard label="Latest" value={reports[0] ? ago(new Date(reports[0].createdAt).getTime()) : '-'} sub={reports[0]?.name ?? 'no reports yet'} icon={<CalendarClock size={13} />} />
       </div>
 
       <div className="grid grid-cols-12 gap-3">
@@ -130,7 +130,7 @@ export function LiveReports() {
                 value={type}
                 onChange={(v) => {
                   setType(v)
-                  setName(`${TYPE_META[v].label} — ${fmtDate(Date.now())}`)
+                  setName(`${TYPE_META[v].label} - ${fmtDate(Date.now())}`)
                 }}
                 options={TYPES.map((t) => ({ value: t, label: TYPE_META[t].label }))}
                 className="w-full"
@@ -145,7 +145,7 @@ export function LiveReports() {
             <Button variant="primary" className="w-full" disabled={!canWrite || busy || !name.trim()} onClick={() => void generate()}>
               <Plus size={12} /> {busy ? 'Generating…' : `Generate ${TYPE_META[type].label}`}
             </Button>
-            {!canWrite && <div className="mt-2 text-center text-[10px] text-fg-subtle">Read-only role — generation disabled.</div>}
+            {!canWrite && <div className="mt-2 text-center text-[10px] text-fg-subtle">Read-only role - generation disabled.</div>}
           </div>
 
           <div className="mt-3 rounded-xl border border-border bg-panel p-3.5">
@@ -189,7 +189,7 @@ export function LiveReports() {
             {isLoading && <div className="p-8 text-center text-[12px] text-fg-subtle">Loading reports…</div>}
             {isError && <div className="p-4 text-[12px] text-fg-muted">Live API unreachable: {error instanceof Error ? error.message : 'unknown error'}.</div>}
             {!isLoading && !isError && reports.length === 0 && (
-              <div className="p-4"><EmptyState title="No reports yet" sub="Generate one from the left panel — the server computes it from live tables." icon={<FileText size={18} />} /></div>
+              <div className="p-4"><EmptyState title="No reports yet" sub="Generate one from the left panel - the server computes it from live tables." icon={<FileText size={18} />} /></div>
             )}
 
             {!isLoading && !isError && reports.length > 0 && (

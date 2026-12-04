@@ -1,6 +1,6 @@
 package store
 
-// Rules, detections and IOCs — SQLite port of server/internal/store/detect.go.
+// Rules, detections and IOCs - SQLite port of server/internal/store/detect.go.
 
 import (
 	"context"

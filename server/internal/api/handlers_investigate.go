@@ -44,7 +44,7 @@ func (s *Server) handleIncidentStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "update failed")
 		return
 	}
-	s.audit(r, "INCIDENT_STATUS", r.PathValue("id")+" → "+in.Status, "success")
+	s.audit(r, "INCIDENT_STATUS", r.PathValue("id")+" -> "+in.Status, "success")
 	writeJSON(w, http.StatusOK, map[string]string{"status": in.Status})
 }
 
@@ -96,7 +96,7 @@ func (s *Server) handleCreateReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Name == "" {
-		in.Name = strings.Title(in.Type) + " report — " + time.Now().UTC().Format("2006-01-02")
+		in.Name = strings.Title(in.Type) + " report - " + time.Now().UTC().Format("2006-01-02")
 	}
 	u, _ := UserFromCtx(r.Context())
 	body, err := s.store.BuildReportBody(r.Context(), in.Type)

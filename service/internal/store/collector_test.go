@@ -62,7 +62,7 @@ func TestPruneByAgeAndSize(t *testing.T) {
 	}, false); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
-	if _, err := db.PruneEvents(ctx, 0, 1); err != nil { // 1 byte cap → cannot satisfy, but must not hang
+	if _, err := db.PruneEvents(ctx, 0, 1); err != nil { // 1 byte cap -> cannot satisfy, but must not hang
 		t.Fatalf("size prune: %v", err)
 	}
 	// vacuum + checkpoint must not error on a healthy db
@@ -102,7 +102,7 @@ func TestUpdateHostFacts(t *testing.T) {
 	if got.OSVersion == nil || *got.OSVersion != "Windows 11 Pro (build 22631.4317)" {
 		t.Fatalf("os version not set: %+v", got.OSVersion)
 	}
-	// arch is stored on the row but not part of the lab DTO — verify directly
+	// arch is stored on the row but not part of the lab DTO - verify directly
 	var arch string
 	if err := db.SQL().QueryRowContext(ctx, `SELECT arch FROM endpoints WHERE id = ?`, ep.ID).Scan(&arch); err != nil || arch != "amd64" {
 		t.Fatalf("arch not stored: %q err=%v", arch, err)
@@ -110,5 +110,5 @@ func TestUpdateHostFacts(t *testing.T) {
 }
 
 func TestOpenMalformedPathFails(t *testing.T) {
-	t.Skip("modernc/sqlite opens lazily; directory paths slip through — not worth asserting")
+	t.Skip("modernc/sqlite opens lazily; directory paths slip through - not worth asserting")
 }

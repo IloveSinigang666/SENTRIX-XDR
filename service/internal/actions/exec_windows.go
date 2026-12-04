@@ -20,7 +20,7 @@ func osCommand(name string, args ...string) *exec.Cmd {
 }
 
 // writeRestricted creates (or replaces) a file readable only by SYSTEM and
-// the Administrators group — the vault key must not be readable by other
+// the Administrators group - the vault key must not be readable by other
 // local users.
 func writeRestricted(path string, data []byte) error {
 	sddl := "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
@@ -61,8 +61,8 @@ func writeRestricted(path string, data []byte) error {
 }
 
 // IsElevated reports whether the current process token is elevated. The
-// installed service runs as LocalSystem (elevated → direct execution);
-// the console/dev service runs unelevated → helper path.
+// installed service runs as LocalSystem (elevated -> direct execution);
+// the console/dev service runs unelevated -> helper path.
 func IsElevated() bool {
 	return windows.GetCurrentProcessToken().IsElevated()
 }

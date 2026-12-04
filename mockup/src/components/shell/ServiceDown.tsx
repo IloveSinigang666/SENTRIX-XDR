@@ -59,7 +59,7 @@ export function ServiceDown() {
     return () => clearInterval(t)
   }, [checking, up])
 
-  // the moment the service answers, sign in — the Shell sees the session
+  // the moment the service answers, sign in - the Shell sees the session
   // and renders the dashboard
   useEffect(() => {
     if (!up) return
@@ -115,10 +115,10 @@ export function ServiceDown() {
                 {checking
                   ? 'Talking to the control plane over its named pipe…'
                   : entering
-                    ? 'The service is answering — opening your dashboard.'
+                    ? 'The service is answering - opening your dashboard.'
                     : up
                       ? 'Service detected. Connecting…'
-                      : 'The Kyo control plane answers on \\\\.\\pipe\\aegis-edr-control. It usually starts with Windows — we keep retrying automatically.'}
+                      : 'The Kyo control plane answers on \\\\.\\pipe\\aegis-edr-control. It usually starts with Windows - we keep retrying automatically.'}
               </p>
             </div>
           </div>
@@ -152,7 +152,7 @@ export function ServiceDown() {
                 <RefreshCw size={14} /> Retry connection
               </button>
               <p className="mt-3 text-center text-[10.5px] text-fg-subtle">
-                Everything runs on this PC — no account, no cloud, no network listener.
+                Everything runs on this PC - no account, no cloud, no network listener.
               </p>
             </>
           )}

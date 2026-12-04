@@ -323,7 +323,7 @@ export function DetectionRules() {
             spellCheck={false}
           />
         </Field>
-        <EmptyState title="Nothing is deployed" sub="This is a UI mockup — created rules are not written to any real engine." icon={<BookOpen size={16} />} />
+        <EmptyState title="Nothing is deployed" sub="This is a UI mockup - created rules are not written to any real engine." icon={<BookOpen size={16} />} />
       </Modal>
     </div>
   )

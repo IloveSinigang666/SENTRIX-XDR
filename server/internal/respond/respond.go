@@ -1,6 +1,6 @@
 // Package respond implements the response workflow (Phase 1: the simulated
 // stepper from the lab build; Phase 4 swaps the step executor for real
-// actions without touching callers). The SQL lives in the store layer —
+// actions without touching callers). The SQL lives in the store layer -
 // this package only orchestrates the state machine over the Store
 // interface, so the same flow runs against Postgres (lab) and SQLite
 // (desktop service).

@@ -46,7 +46,7 @@ type LiveProcess struct {
 	Signed  *bool  `json:"signed,omitempty"`
 }
 
-// LiveProcesses returns the current process table — a real-time Toolhelp32
+// LiveProcesses returns the current process table - a real-time Toolhelp32
 // snapshot (not the event history), so response actions can only target
 // processes that exist right now.
 func (c *Collector) LiveProcesses(ctx context.Context) ([]LiveProcess, error) {
@@ -98,7 +98,7 @@ func (c *Collector) Start(ctx context.Context) error {
 }
 
 // sqliteSink writes telemetry straight into the local store with
-// is_synthetic=false — real telemetry per the locked decision.
+// is_synthetic=false - real telemetry per the locked decision.
 type sqliteSink struct {
 	db          *store.DB
 	endpointID  string

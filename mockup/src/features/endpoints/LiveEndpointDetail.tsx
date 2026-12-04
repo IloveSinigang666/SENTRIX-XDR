@@ -270,7 +270,7 @@ export function LiveEndpointDetail() {
                     {n.signed === false && <GenericPill className="pill-fp text-[9px]">unsigned</GenericPill>}
                   </div>
                   <div className="mt-1 truncate text-[11.5px] font-semibold">{n.image}</div>
-                  <div className="truncate font-mono text-[9.5px] text-fg-subtle">{n.path ?? n.cmdline ?? '—'}</div>
+                  <div className="truncate font-mono text-[9.5px] text-fg-subtle">{n.path ?? n.cmdline ?? '-'}</div>
                 </div>
               ))}
               {(graph?.nodes ?? []).every((n) => !n.risk || n.risk === 'low') && (

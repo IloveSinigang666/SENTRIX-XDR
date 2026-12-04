@@ -1,7 +1,7 @@
 // aegis-service is the local control plane for the Aegis EDR Windows app.
 // It owns the SQLite store, collects real Windows telemetry through the
 // shared agent loop, evaluates detections, executes approved response
-// actions and serves the dashboard API over a named pipe — it never opens
+// actions and serves the dashboard API over a named pipe - it never opens
 // a TCP socket.
 //
 // Modes:
@@ -234,7 +234,7 @@ func runCore(ctx context.Context, opts coreOptions) error {
 	if reverted, err := engine.RevertIfExpired(ctx, endpoint.ID); err != nil {
 		log.Printf("isolation revert: %v (will retry)", err)
 	} else if reverted {
-		log.Printf("isolation window expired — firewall rules lifted")
+		log.Printf("isolation window expired - firewall rules lifted")
 	}
 	go isolationWatch(ctx, engine, endpoint.ID)
 
@@ -242,7 +242,7 @@ func runCore(ctx context.Context, opts coreOptions) error {
 	   weekly VACUUM to reclaim file space */
 	go retentionLoop(ctx, db, opts.retentionDays, opts.retentionGB)
 
-	log.Printf("v%s ready · pipe %s · db %s · host %s", version, srv.Addr(), path, endpoint.Hostname)
+	log.Printf("v%s ready - pipe %s - db %s - host %s", version, srv.Addr(), path, endpoint.Hostname)
 	if err := srv.Serve(); err != nil && ctx.Err() == nil {
 		return fmt.Errorf("pipe serve: %w", err)
 	}
@@ -262,7 +262,7 @@ func isolationWatch(ctx context.Context, engine *actions.Engine, endpointID stri
 			if ok, err := engine.RevertIfExpired(ctx, endpointID); err != nil {
 				log.Printf("isolation watch: %v", err)
 			} else if ok {
-				log.Printf("isolation window expired — firewall rules lifted")
+				log.Printf("isolation window expired - firewall rules lifted")
 			}
 		}
 	}

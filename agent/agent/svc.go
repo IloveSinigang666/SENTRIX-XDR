@@ -34,7 +34,7 @@ func MigrateStateForService() error {
 		return nil // nothing to migrate (fresh machine or already moved)
 	}
 	if _, err := os.Stat(dst); err == nil {
-		return nil // service state already exists — leave it alone
+		return nil // service state already exists - leave it alone
 	}
 	if err := os.MkdirAll(ProgramDataDir(), 0o755); err != nil {
 		return err
@@ -47,8 +47,8 @@ func MigrateStateForService() error {
 }
 
 // InstallService registers the auto-start LocalSystem service. runArgs are the
-// arguments stored in the service binPath (typically ["svc","run","-api",…,
-// "-state",…,"-logfile",…]).
+// arguments stored in the service binPath (typically ["svc","run","-api",...,
+// "-state",...,"-logfile",...]).
 func InstallService(runArgs []string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -66,7 +66,7 @@ func InstallService(runArgs []string) error {
 
 	if s, err := m.OpenService(ServiceName); err == nil {
 		s.Close()
-		return fmt.Errorf("service %s already exists — uninstall it first", ServiceName)
+		return fmt.Errorf("service %s already exists - uninstall it first", ServiceName)
 	}
 
 	s, err := m.CreateService(ServiceName, exe, mgr.Config{
@@ -183,7 +183,7 @@ func (h *serviceHandler) Execute(_ []string, req <-chan svc.ChangeRequest, statu
 	defer cancel()
 	for {
 		select {
-		case <-done: // loop exited on its own (fatal config error) — report clean stop
+		case <-done: // loop exited on its own (fatal config error) - report clean stop
 			status <- svc.Status{State: svc.StopPending}
 			return false, 0
 		case c := <-req:
@@ -198,7 +198,7 @@ func (h *serviceHandler) Execute(_ []string, req <-chan svc.ChangeRequest, statu
 				<-done
 				return false, 0
 			default:
-				// pause/continue not accepted — ignore
+				// pause/continue not accepted - ignore
 			}
 		}
 	}

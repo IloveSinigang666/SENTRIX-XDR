@@ -189,7 +189,7 @@ func (t *ConnTracker) Scan(images map[uint32]string) []InEvent {
 		events = append(events, InEvent{
 			TS:    &now,
 			Type:  "net_connect",
-			Label: fmt.Sprintf("%s → %s:%d", img, c.RemoteIP, c.RemotePort),
+			Label: fmt.Sprintf("%s -> %s:%d", img, c.RemoteIP, c.RemotePort),
 			Payload: map[string]any{
 				"Image":           img,
 				"Pid":             c.PID,

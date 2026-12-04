@@ -4,7 +4,7 @@
 //
 // Two execution paths share one implementation:
 //   - direct: the process token is already elevated (the installed service
-//     runs as LocalSystem) — actions run in-process;
+//     runs as LocalSystem) - actions run in-process;
 //   - helper: the console service is unelevated, so it spawns the
 //     aegis-action.exe helper via the UAC "runas" verb and drives it over
 //     the \\.\pipe\aegis-edr-admin pipe.
@@ -54,7 +54,7 @@ type Result struct {
 }
 
 // Runner executes one action. Implementations: direct (elevated token) and
-// helper (unelevated service → elevated aegis-action.exe).
+// helper (unelevated service -> elevated aegis-action.exe).
 type Runner interface {
 	Isolate(ctx context.Context, tag string, until time.Time) error
 	Lift(ctx context.Context, tag string) error
@@ -73,7 +73,7 @@ var systemProcessNames = map[string]bool{
 }
 
 // ValidateKill refuses protected processes. ownPID and ownImage guard the
-// EDR itself; protected are PID ≤ 4, the kernel, and the session-critical
+// EDR itself; protected are PID <= 4, the kernel, and the session-critical
 // processes whose death bluescreens or bricks logon.
 func ValidateKill(p Params, ownPID uint32, ownImage string) error {
 	if p.PID <= 4 {

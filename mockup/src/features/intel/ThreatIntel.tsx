@@ -239,7 +239,7 @@ export function ThreatIntel() {
           </div>
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-dashed border-border p-2.5 text-[10.5px] text-fg-subtle">
             <Crosshair size={13} className="flex-none" />
-            Coverage gaps are candidates for new Sigma rules — use Detection Rules to create and enable them.
+            Coverage gaps are candidates for new Sigma rules - use Detection Rules to create and enable them.
           </div>
         </div>
       )}

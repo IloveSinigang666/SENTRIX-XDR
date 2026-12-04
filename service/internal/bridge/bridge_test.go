@@ -4,7 +4,7 @@ package bridge_test
 
 // End-to-end Phase 1 proof: the lab chi router (the same 27 routes the
 // Postgres deployment serves) runs on the SQLite store and is reachable
-// through the named pipe, with per-request JWT auth — no TCP anywhere.
+// through the named pipe, with per-request JWT auth - no TCP anywhere.
 
 import (
 	"context"

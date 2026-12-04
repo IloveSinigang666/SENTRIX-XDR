@@ -27,7 +27,7 @@ import (
 const ServiceName = "aegis-edr"
 
 // serviceSDDL grants SYSTEM everything, Administrators everything, and
-// interactive users start (RP) + stop (WP) + query status only — the locked
+// interactive users start (RP) + stop (WP) + query status only - the locked
 // decision: users may restart, not reconfigure.
 const serviceSDDL = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;RPWP;;;IU)"
 
@@ -67,7 +67,7 @@ func runSvc(args []string) {
 		if st, err := queryService(); err == nil {
 			log.Printf("service %s installed (%s)", ServiceName, st)
 		}
-		log.Printf("start it with: net start %s — the app connects over \\\\.\\pipe\\aegis-edr-control", ServiceName)
+		log.Printf("start it with: net start %s - the app connects over \\\\.\\pipe\\aegis-edr-control", ServiceName)
 	case "uninstall":
 		if err := uninstallService(); err != nil {
 			log.Fatalf("uninstall: %v", err)
@@ -121,7 +121,7 @@ func installService(opts coreOptions) error {
 
 	if s, err := m.OpenService(ServiceName); err == nil {
 		s.Close()
-		return fmt.Errorf("service %s already exists — uninstall it first", ServiceName)
+		return fmt.Errorf("service %s already exists - uninstall it first", ServiceName)
 	}
 
 	helper := opts.helperPath

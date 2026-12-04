@@ -1,4 +1,4 @@
-/** Deterministic seeded PRNG (mulberry32) — stable reloads, swap-ready mock layer. */
+/** Deterministic seeded PRNG (mulberry32) - stable reloads, swap-ready mock layer. */
 export function mulberry32(seed: number) {
   let a = seed
   return function rng(): number {

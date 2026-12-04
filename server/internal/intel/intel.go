@@ -1,6 +1,6 @@
 // Package intel provides IOC enrichment: local feed first, then real
 // provider calls when API keys are configured. Keys come from the host
-// application through a resolver hook — the lab uses env vars, the desktop
+// application through a resolver hook - the lab uses env vars, the desktop
 // service reads keys the user entered in Settings (stored per machine).
 // Without keys the response is clearly flagged simulated=true.
 package intel
@@ -56,7 +56,7 @@ func keyFor(envKey string) (string, bool) {
 }
 
 // Providers reports the enrichment providers and whether a key is resolvable
-// for each (dashboard or env) — the UI's "keyed" status is derived from this.
+// for each (dashboard or env) - the UI's "keyed" status is derived from this.
 func Providers() []Provider {
 	out := []Provider{
 		{Name: "AbuseIPDB", EnvKey: "ABUSEIPDB_API_KEY", Kind: "abuseipdb"},
@@ -291,13 +291,13 @@ func Enrich(ctx context.Context, localGet func(value string) (verdict string, co
 		res.Sources = []string{"local-feed(sim)"}
 		res.Verdict = "unknown"
 		res.Confidence = 0
-		res.Context = "No record in the local feed and no provider keys configured — local heuristic no-match."
+		res.Context = "No record in the local feed and no provider keys configured - local heuristic no-match."
 	}
 	return res
 }
 
 // TestKey validates one provider key with a minimal real API call so the UI
-// can show ✓/✗ before it is trusted. err != nil means "not usable" with the
+// can show -/- before it is trusted. err != nil means "not usable" with the
 // provider's reason.
 func TestKey(ctx context.Context, kind, key string) error {
 	if key == "" {
@@ -348,7 +348,7 @@ func checkHTTP(req *http.Request, client *http.Client) error {
 }
 
 // bodyHint surfaces the provider's own error detail (bounded) so failures are
-// diagnosable from the UI — e.g. AbuseIPDB's "The ip address field is required."
+// diagnosable from the UI - e.g. AbuseIPDB's "The ip address field is required."
 func bodyHint(resp *http.Response) string {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	t := strings.TrimSpace(string(body))

@@ -221,7 +221,7 @@ export function Incidents() {
                     <div className="mt-2 flex gap-2">
                       <input
                         className={inputCls}
-                        placeholder={canWrite ? 'Add an incident note…' : 'Read-only role — notes disabled'}
+                        placeholder={canWrite ? 'Add an incident note…' : 'Read-only role - notes disabled'}
                         disabled={!canWrite}
                         value={note}
                         onChange={(e) => setNote(e.target.value)}

@@ -30,7 +30,7 @@ const CAPS: { key: string; label: string; admin: boolean; analyst: boolean; view
   { key: 'audit', label: 'Read the audit ledger', admin: true, analyst: false, viewer: false },
 ]
 
-type NotifPrefs = { critical: boolean; high: boolean; degraded: boolean; digest: boolean }
+type NotifPrefs = { critical: boolean; high: boolean; degraded: boolean; digest: boolean; sound: boolean }
 
 type IntelKeyRow = {
   item?: LiveIntelKeyStatus
@@ -42,7 +42,7 @@ type IntelKeyRow = {
 
 /* Threat Intel keys card: paste provider keys, stored DPAPI-encrypted on this
    device, effective immediately (the enrichment layer reads them per lookup).
-   Full keys never come back to the UI — only masked previews. */
+   Full keys never come back to the UI - only masked previews. */
 function IntelKeysCard() {
   const pushToast = useUi((s) => s.pushToast)
   const { data, isLoading, refetch } = useQuery({
@@ -97,7 +97,7 @@ function IntelKeysCard() {
       patch(kind, {
         busy: false,
         result: out.ok
-          ? { ok: true, msg: 'Key works — provider reachable' }
+          ? { ok: true, msg: 'Key works - provider reachable' }
           : { ok: false, msg: out.error ?? 'rejected' },
       })
     } catch (e) {
@@ -184,7 +184,7 @@ function IntelKeysCard() {
           {[
             'Enrichment lookup (Threat Intelligence page) runs real queries: abuse scores, threat pulses, active malware records, engine detections.',
             'Results are flagged real instead of SIM.',
-            'Detection rules are unchanged — they match your local IOC list; enrichment is how you choose what to add.',
+            'Detection rules are unchanged - they match your local IOC list; enrichment is how you choose what to add.',
             'Keys stay on this device (DPAPI-encrypted), are never synced, and never leave the service except to the provider you configured.',
           ].map((t, i) => (
             <li key={i} className="flex items-start gap-2 text-[11px] leading-snug text-fg-muted">
@@ -254,7 +254,7 @@ function WebhooksCard() {
       setResults((r) => ({
         ...r,
         [id]: out.ok
-          ? { ok: true, msg: `Delivered (HTTP ${out.status ?? 200}) — check your SOAR for the test event` }
+          ? { ok: true, msg: `Delivered (HTTP ${out.status ?? 200}) - check your SOAR for the test event` }
           : { ok: false, msg: out.error ?? `rejected (HTTP ${out.status ?? '?'})` },
       }))
     } catch (e) {
@@ -312,7 +312,7 @@ function WebhooksCard() {
               <input className={inputCls} placeholder="http://localhost:8080/api/v1/ingest/webhook/aegis-edr"
                 value={url} onChange={(e) => setUrl(e.target.value)} />
             </Field>
-            <Field label="Shared secret (HMAC)" hint="The ingest source's secret — shown once when created in SOAR">
+            <Field label="Shared secret (HMAC)" hint="The ingest source's secret - shown once when created in SOAR">
               <input className={inputCls} type="password" placeholder="secret" value={secret}
                 onChange={(e) => setSecret(e.target.value)} autoComplete="off" />
             </Field>
@@ -330,7 +330,7 @@ function WebhooksCard() {
             'In SOAR: Integrations → webhook sources → create a source named aegis-edr.',
             'Copy the HMAC secret it shows once.',
             'Paste the secret + the ingest URL here (http://<soar-host>:8080/api/v1/ingest/webhook/aegis-edr).',
-            'Press Test — a signed sample event lands in SOAR as an alert.',
+            'Press Test - a signed sample event lands in SOAR as an alert.',
             'From now on every high/critical detection streams to SOAR, and your EDR Containment playbook can auto-trigger.',
           ].map((t, i) => (
             <li key={i} className="flex items-start gap-2 text-[11px] leading-snug text-fg-muted">
@@ -416,7 +416,7 @@ function DataCard() {
           <li>• Device identity, enrollment and settings (incl. TI keys, webhooks)</li>
           <li>• Detection rules and their enabled state</li>
           <li>• The quarantine vault and its ledger</li>
-          <li>• The audit ledger — every clear action above is recorded in it</li>
+          <li>• The audit ledger - every clear action above is recorded in it</li>
         </ul>
       </div>
     </div>
@@ -428,7 +428,7 @@ function loadPrefs(): NotifPrefs {
     const raw = localStorage.getItem('aegis-live-notifications')
     if (raw) return JSON.parse(raw) as NotifPrefs
   } catch { /* ignore */ }
-  return { critical: true, high: true, degraded: true, digest: false }
+  return { critical: true, high: true, degraded: true, digest: false, sound: true }
 }
 
 export function LiveSettings() {
@@ -507,13 +507,13 @@ export function LiveSettings() {
     <div>
       <PageHead
         title="Settings"
-        sub={`Signed in as ${session?.name ?? '—'} · ${session ? roleLabel(session.role) : 'signed out'} · live API identity`}
+        sub={`Signed in as ${session?.name ?? '-'} · ${session ? roleLabel(session.role) : 'signed out'} · live API identity`}
       />
 
       <div className="mb-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
         <StatCard label="Workspace" value="BLUE lab" sub="tenant · Postgres-backed" icon={<ShieldCheck size={13} />} />
-        <StatCard label="Users" value={isAdmin ? users.length : '—'} sub={isAdmin ? `${users.filter((u) => u.status === 'active').length} active` : 'admin-only'} icon={<Users size={13} />} />
-        <StatCard label="Your role" value={session?.role ?? '—'} sub={session ? roleLabel(session.role) : ''} icon={<UserRound size={13} />} valueClass="capitalize" />
+        <StatCard label="Users" value={isAdmin ? users.length : '-'} sub={isAdmin ? `${users.filter((u) => u.status === 'active').length} active` : 'admin-only'} icon={<Users size={13} />} />
+        <StatCard label="Your role" value={session?.role ?? '-'} sub={session ? roleLabel(session.role) : ''} icon={<UserRound size={13} />} valueClass="capitalize" />
         <StatCard label="Theme" value={theme} sub="persisted to localStorage" icon={<Palette size={13} />} valueClass="capitalize" />
       </div>
 
@@ -530,10 +530,10 @@ export function LiveSettings() {
             <div className="mt-3">
               <KV
                 rows={[
-                  { k: 'Name', v: session?.name ?? '—' },
-                  { k: 'Email', v: session?.email ?? '—', mono: true },
-                  { k: 'Role', v: session ? roleLabel(session.role) : '—' },
-                  { k: 'User ID', v: session?.id ?? '—', mono: true },
+                  { k: 'Name', v: session?.name ?? '-' },
+                  { k: 'Email', v: session?.email ?? '-', mono: true },
+                  { k: 'Role', v: session ? roleLabel(session.role) : '-' },
+                  { k: 'User ID', v: session?.id ?? '-', mono: true },
                   { k: 'Session', v: 'JWT issued by the Go API · role enforced server-side' },
                 ]}
               />
@@ -563,7 +563,7 @@ export function LiveSettings() {
                 <div className={cn('mt-2.5 rounded-lg px-2.5 py-1.5 text-[10px] font-semibold',
                   currentDataMode() === 'sample' ? 'bg-info/10 text-info' : 'bg-ok/10 text-ok')}>
                   {currentDataMode() === 'sample'
-                    ? 'Viewing sample data — not your device'
+                    ? 'Viewing sample data - not your device'
                     : 'Viewing this device (live)'}
                 </div>
               </div>
@@ -646,6 +646,7 @@ export function LiveSettings() {
               {([
                 { k: 'critical' as const, label: 'Critical detections', desc: 'Immediate toast + feed item for critical alerts.' },
                 { k: 'high' as const, label: 'High-severity detections', desc: 'Toast + feed item for high severity.' },
+                { k: 'sound' as const, label: 'Alert sound', desc: 'Play a chime when high/critical detections arrive.' },
                 { k: 'degraded' as const, label: 'Provider / agent degradation', desc: 'Feed item when feeds or agents degrade.' },
                 { k: 'digest' as const, label: 'Daily digest', desc: 'Summary of triage activity.' },
               ]).map((n) => (

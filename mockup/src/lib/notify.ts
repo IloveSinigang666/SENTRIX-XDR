@@ -4,6 +4,7 @@
    skipped so the demo dataset never triggers alerts. */
 import { liveApi } from './liveApi'
 import { IS_DESKTOP, isTauri } from './desktop'
+import { playAlertSound } from './alertSound'
 import { useUi } from '../stores/ui'
 
 const POLL_MS = 5000
@@ -12,14 +13,14 @@ let timer: ReturnType<typeof setInterval> | null = null
 const seen = new Set<string>()
 let primed = false
 
-type Prefs = { critical?: boolean; high?: boolean; degraded?: boolean; digest?: boolean }
+type Prefs = { critical?: boolean; high?: boolean; degraded?: boolean; digest?: boolean; sound?: boolean }
 
 function prefs(): Prefs {
   try {
     const raw = localStorage.getItem('aegis-live-notifications')
     if (raw) return JSON.parse(raw) as Prefs
   } catch { /* ignore */ }
-  return { critical: true, high: true }
+  return { critical: true, high: true, sound: true }
 }
 
 export function startDetectionWatcher() {
@@ -47,7 +48,7 @@ async function poll() {
   try {
     const out = await liveApi.detections({ status: 'new', limit: 50 })
     const items = out.items ?? []
-    // first pass after start is the baseline — don't flood with existing rows
+    // first pass after start is the baseline - don't flood with existing rows
     if (!primed) {
       for (const d of items) seen.add(d.id)
       primed = true
@@ -71,6 +72,7 @@ async function poll() {
         route: '/detections',
       })
       useUi.getState().pushToast(isCritical ? 'err' : 'warn', label, `${d.hostname} · open in Detection Center`)
+      if (p.sound !== false) playAlertSound(isCritical ? 'critical' : 'high')
 
       // OS-level tap on the shoulder only when the window isn't focused
       if (IS_DESKTOP && isTauri() && !document.hasFocus()) {
@@ -83,7 +85,7 @@ async function poll() {
       for (const id of [...seen]) if (!keep.has(id)) seen.delete(id)
     }
   } catch {
-    /* service unreachable — retry next tick */
+    /* service unreachable - retry next tick */
   }
 }
 
@@ -99,6 +101,6 @@ async function osNotify(title: string) {
       m.sendNotification({ title, body: 'Click to open the Kyo dashboard' })
     }
   } catch {
-    /* plugin unavailable (e.g. web build) — in-app toast already shown */
+    /* plugin unavailable (e.g. web build) - in-app toast already shown */
   }
 }

@@ -1,5 +1,5 @@
 /* ============================================================
-   Domain types — shaped 1:1 like the future API DTOs (Phase 1).
+   Domain types - shaped 1:1 like the future API DTOs (Phase 1).
    The mock layer generates these; pages/stores only see these.
    ============================================================ */
 

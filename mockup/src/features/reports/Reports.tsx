@@ -56,7 +56,7 @@ export function Reports() {
 
   const summary = useMemo(() => {
     const lines = [
-      'AEGIS EDR — SIMULATED REPORT',
+      'AEGIS EDR - SIMULATED REPORT',
       '============================',
       `Report: ${selected?.name ?? name}`,
       `Type: ${TYPE_META[selected?.type ?? type]?.label ?? type}`,
@@ -119,7 +119,7 @@ export function Reports() {
                 value={type}
                 onChange={(v) => {
                   setType(v)
-                  setName(`${TYPE_META[v].label} — ${fmtDate(Date.now())}`)
+                  setName(`${TYPE_META[v].label} - ${fmtDate(Date.now())}`)
                 }}
                 options={Object.entries(TYPE_META).map(([v, m]) => ({ value: v, label: m.label }))}
                 className="w-full"
@@ -137,14 +137,14 @@ export function Reports() {
               disabled={!canWrite || !name.trim()}
               onClick={() => {
                 startReport(type, name.trim(), actor)
-                setName(`${TYPE_META[type].label} — ${fmtDate(Date.now())}`)
+                setName(`${TYPE_META[type].label} - ${fmtDate(Date.now())}`)
               }}
             >
               <Plus size={12} /> Generate report
             </Button>
-            {!canWrite && <div className="mt-2 text-center text-[10px] text-fg-subtle">Read-only role — generation disabled.</div>}
+            {!canWrite && <div className="mt-2 text-center text-[10px] text-fg-subtle">Read-only role - generation disabled.</div>}
             <div className="mt-3 rounded-lg border border-dashed border-border p-2.5 text-[10px] leading-snug text-fg-subtle">
-              Generation is simulated over roughly 4–7 seconds. Progress continues if you leave this page.
+              Generation is simulated over roughly 4-7 seconds. Progress continues if you leave this page.
             </div>
           </div>
 

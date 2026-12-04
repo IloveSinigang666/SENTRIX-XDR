@@ -13,7 +13,7 @@ import (
 
 /* ---------------- settings (local key/value) ---------------- */
 
-// GetSetting returns a setting value ("" when unset) — used for dashboard
+// GetSetting returns a setting value ("" when unset) - used for dashboard
 // TI keys and future local preferences.
 func (s *DB) GetSetting(ctx context.Context, key string) (string, error) {
 	var v string

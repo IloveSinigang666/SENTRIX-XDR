@@ -99,7 +99,7 @@ func (h *Helper) ensureHelper(ctx context.Context) (PipeConnAlias, error) {
 		default:
 		}
 		if time.Now().After(deadline) {
-			return nil, errors.New("elevation prompt not confirmed — approve the UAC dialog (the action stays pending; approve and re-run), or reinstall so the service runs elevated")
+			return nil, errors.New("elevation prompt not confirmed - approve the UAC dialog (the action stays pending; approve and re-run), or reinstall so the service runs elevated")
 		}
 		conn, err := winio.DialPipe(AdminPipe, &wait)
 		if err == nil {
@@ -116,7 +116,7 @@ func (h *Helper) ping(_ context.Context) error {
 		return errors.New("no connection")
 	}
 	// a zero-length write would error on a dead pipe; use a real 1-byte peek
-	// via a tiny read with timeout is not available on BlockingPipe — send a
+	// via a tiny read with timeout is not available on BlockingPipe - send a
 	// proper ping action instead.
 	reply, err := h.call(context.Background(), "ping", nil)
 	if err != nil {
@@ -214,7 +214,7 @@ func (h *Helper) do(ctx context.Context, action string, params any) (helperReply
 	defer h.mu.Unlock()
 	reply, err := h.call(ctx, action, params)
 	if err != nil {
-		// connection died — force a respawn on the next action
+		// connection died - force a respawn on the next action
 		if h.conn != nil {
 			_ = h.conn.Close()
 		}

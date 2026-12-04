@@ -38,7 +38,7 @@ var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
 	BuiltinSuspCmdline:  {"high", "T1059.001", "Suspicious command line detected"},
 }
 
-// user-writable path fragments (lowercase) — classic dropper locations
+// user-writable path fragments (lowercase) - classic dropper locations
 var userPathMarkers = []string{
 	`\appdata\local\temp\`, `\appdata\roaming\`, `\appdata\local\apps\`,
 	`\downloads\`, `\users\public\`, `c:\temp\`, `\inetpub\wwwroot\`,
@@ -215,7 +215,7 @@ func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit) er
 			Sev:         meta.sev,
 			Confidence:  85,
 			Title:       meta.title,
-			Description: fmt.Sprintf("%s (unsigned, pid %s) established a connection to %s:%s — typical of a reverse shell or downloader calling home.", baseName(proc.image), proc.pid, dest, port),
+			Description: fmt.Sprintf("%s (unsigned, pid %s) established a connection to %s:%s - typical of a reverse shell or downloader calling home.", baseName(proc.image), proc.pid, dest, port),
 			Evidence:    evidence,
 			Mitre:       meta.mitre,
 		})
@@ -226,7 +226,7 @@ func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit) er
 			return err
 		}
 		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": c.EndpointID, "sev": meta.sev})
-		log.Printf("detect: %s — unsigned %s (pid %s) -> %s:%s", meta.title, baseName(proc.image), proc.pid, dest, port)
+		log.Printf("detect: %s - unsigned %s (pid %s) -> %s:%s", meta.title, baseName(proc.image), proc.pid, dest, port)
 		fired[dedupKey] = true
 	}
 	return nil
@@ -268,7 +268,7 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit) error {
 			Sev:         meta.sev,
 			Confidence:  70,
 			Title:       meta.title,
-			Description: fmt.Sprintf("%s was launched from a user-writable location — a common dropper/stager pattern for payload delivery.", path),
+			Description: fmt.Sprintf("%s was launched from a user-writable location - a common dropper/stager pattern for payload delivery.", path),
 			Evidence:    evidence,
 			Mitre:       meta.mitre,
 		})
@@ -279,7 +279,7 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit) error {
 			return err
 		}
 		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": p.EndpointID, "sev": meta.sev})
-		log.Printf("detect: %s — %s (pid %s)", meta.title, path, pid)
+		log.Printf("detect: %s - %s (pid %s)", meta.title, path, pid)
 		fired[p.EndpointID] = true
 	}
 	return nil
@@ -344,7 +344,7 @@ func (e *Engine) detCmdline(ctx context.Context, procs []EventHit) error {
 			return err
 		}
 		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": p.EndpointID, "sev": meta.sev})
-		log.Printf("detect: %s — %s (pid %s)", meta.title, baseName(image), pid)
+		log.Printf("detect: %s - %s (pid %s)", meta.title, baseName(image), pid)
 		fired[p.EndpointID] = true
 	}
 	return nil
@@ -418,7 +418,7 @@ func truncateStr(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return s[:n] + "..."
 }
 
 func baseName(path string) string {

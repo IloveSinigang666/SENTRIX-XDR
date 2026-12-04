@@ -69,7 +69,7 @@ func TestEngineThresholdAndCorrelation(t *testing.T) {
 	_, ep, _ := db.EnsureLocalIdentity(ctx, HostInfo{Hostname: "test-pc"})
 	engine := runEngine(t, db)
 
-	// two service installs → two open detections → correlate into one incident
+	// two service installs -> two open detections -> correlate into one incident
 	now := time.Now().UTC()
 	if _, err := db.CreateEvents(ctx, []EventIn{
 		{EndpointID: ep.ID, Type: "system_event", TS: &now, Label: "svc1",

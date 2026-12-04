@@ -1,6 +1,6 @@
 // aegis-agent is the Phase 2 Windows endpoint agent: enrollment, heartbeats
 // with host metrics, and real Windows Event Log collection (Sysmon / Security
-// / System / Application). Real telemetry is stored with is_synthetic=false —
+// / System / Application). Real telemetry is stored with is_synthetic=false -
 // the locked decision keeps it separate from eventgen lab data.
 //
 // The collect/heartbeat cycle itself lives in agent.RunLoop; this file only
@@ -33,7 +33,7 @@ var (
 	procscan = flag.Bool("procscan", true, "report the live process table as process_create telemetry")
 	netscan  = flag.Bool("netscan", true, "report established TCP connections as net_connect telemetry")
 	chans    = flag.String("channels", "", "comma-separated channel list (default: sysmon,security,system,application)")
-	allWfp   = flag.Bool("all-wfp", false, "keep Windows Filtering Platform allow events (Security 5156) — ~10k/day of noise, off by default")
+	allWfp   = flag.Bool("all-wfp", false, "keep Windows Filtering Platform allow events (Security 5156) - ~10k/day of noise, off by default")
 	diskPath = flag.String("disk", "C:\\", "disk usage path")
 	name     = flag.String("name", "", "override hostname (lab use)")
 	once     = flag.Bool("once", false, "run one cycle and exit")
@@ -95,7 +95,7 @@ func svcMain(args []string) {
 		if st, err := agent.QueryService(); err == nil {
 			log.Printf("service %s installed (%s)", agent.ServiceName, st)
 		}
-		log.Printf("state: %s · log: %s · start it with: Start-Service %s (deploy\\agent-service.ps1 does all of this)", state, logf, agent.ServiceName)
+		log.Printf("state: %s - log: %s - start it with: Start-Service %s (deploy\\agent-service.ps1 does all of this)", state, logf, agent.ServiceName)
 	case "uninstall":
 		if err := agent.UninstallService(); err != nil {
 			log.Fatalf("uninstall: %v", err)
@@ -104,7 +104,7 @@ func svcMain(args []string) {
 	case "status":
 		st, err := agent.QueryService()
 		if err != nil {
-			log.Fatalf("status: %v (needs an elevated shell — or run: sc query %s)", err, agent.ServiceName)
+			log.Fatalf("status: %v (needs an elevated shell - or run: sc query %s)", err, agent.ServiceName)
 		}
 		log.Printf("service %s: %s", agent.ServiceName, st)
 	case "run":
@@ -118,7 +118,7 @@ func svcMain(args []string) {
 		}
 		log.Printf("service stopped")
 	case "debug":
-		// same loop as the service, but on the console — for troubleshooting
+		// same loop as the service, but on the console - for troubleshooting
 		log.Printf("debug mode: running the service loop on the console (Ctrl+C to stop)")
 		runAgent(context.Background())
 	default:

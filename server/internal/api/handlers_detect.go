@@ -89,7 +89,7 @@ func (s *Server) handleDetectionStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "update failed")
 		return
 	}
-	s.audit(r, "DETECTION_STATUS", d.ID+" → "+in.Status, "success")
+	s.audit(r, "DETECTION_STATUS", d.ID+" -> "+in.Status, "success")
 	writeJSON(w, http.StatusOK, d)
 }
 

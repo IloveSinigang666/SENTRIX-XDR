@@ -154,7 +154,7 @@ export function EventExplorer() {
           <Button size="sm" variant="ghost" onClick={() => setSaveOpen(true)}><Bookmark size={12} /> Save search</Button>
           <span className="ml-auto flex items-center gap-2 text-[11px] text-fg-subtle">
             {paused ? (
-              <><span className="h-1.5 w-1.5 rounded-full bg-warn" /> paused at {frozenAt ? fmtTime(frozenAt) : '—'}</>
+              <><span className="h-1.5 w-1.5 rounded-full bg-warn" /> paused at {frozenAt ? fmtTime(frozenAt) : '-'}</>
             ) : (
               <><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-ok" /> live tail</>
             )}

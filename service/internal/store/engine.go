@@ -200,7 +200,7 @@ func (s *DB) RecentEventsByTypes(ctx context.Context, types []string, since time
 }
 
 // HasOpenDetection reports whether an open detection already exists for the
-// (rule, endpoint) pair — subject-scoped when a subject is given, so a NEW
+// (rule, endpoint) pair - subject-scoped when a subject is given, so a NEW
 // instance (new pid) still opens a new detection while an older one is open.
 func (s *DB) HasOpenDetection(ctx context.Context, ruleID, endpointID, subject string) (bool, error) {
 	q := `SELECT 1 FROM detections

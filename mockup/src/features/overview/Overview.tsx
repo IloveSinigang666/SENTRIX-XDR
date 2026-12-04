@@ -170,7 +170,7 @@ export function Overview() {
               </AreaChart>
             </ResponsiveContainer>
           </div>
-          <div className="mt-1 text-right text-[10px] text-fg-subtle">Estimate — seeded synthetic detections, refreshed live (SIM)</div>
+          <div className="mt-1 text-right text-[10px] text-fg-subtle">Estimate - seeded synthetic detections, refreshed live (SIM)</div>
         </div>
 
         <div className="col-span-12 rounded-xl border border-border bg-panel p-4 xl:col-span-4">

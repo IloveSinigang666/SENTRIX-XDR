@@ -46,7 +46,7 @@ export function LiveAudit() {
     { key: 'ts', header: 'Time', sortValue: (e) => e.ts, render: (e) => <Mono className="whitespace-nowrap text-[10.5px] text-fg-muted">{fmtTime(new Date(e.ts).getTime())}</Mono> },
     { key: 'actor', header: 'Actor', sortValue: (e) => e.actor, render: (e) => <span className={cn('text-[11.5px] font-semibold', e.actor === 'system' ? 'text-fg-subtle' : 'text-fg')}>{e.actor}</span> },
     { key: 'action', header: 'Action', sortValue: (e) => e.action, render: (e) => <Mono className="text-[10.5px] text-fg-muted">{e.action}</Mono> },
-    { key: 'target', header: 'Target', render: (e) => <span className="block max-w-[280px] truncate text-[11px] text-fg-muted">{e.target || '—'}</span> },
+    { key: 'target', header: 'Target', render: (e) => <span className="block max-w-[280px] truncate text-[11px] text-fg-muted">{e.target || '-'}</span> },
     { key: 'result', header: 'Result', sortValue: (e) => e.result, render: (e) => <GenericPill className={cn(RESULT_CLASS[e.result], 'capitalize')}>{e.result}</GenericPill> },
     {
       key: 'hash', header: 'Chain', render: (e) => (
@@ -176,9 +176,9 @@ export function LiveAudit() {
                   { k: 'Entry ID', v: selected.id, mono: true },
                   { k: 'Timestamp', v: `${fmtTime(new Date(selected.ts).getTime())} · ${new Date(selected.ts).toISOString()}`, mono: true },
                   { k: 'Actor', v: selected.actor },
-                  { k: 'Source IP', v: selected.ip || '—', mono: true },
+                  { k: 'Source IP', v: selected.ip || '-', mono: true },
                   { k: 'Action', v: selected.action, mono: true },
-                  { k: 'Target', v: selected.target || '—', mono: true },
+                  { k: 'Target', v: selected.target || '-', mono: true },
                 ]}
               />
             </div>

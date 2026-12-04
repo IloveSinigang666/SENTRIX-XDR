@@ -1,6 +1,6 @@
 /* Response Center on live data (Phase 5): containment workflow with
    an explicit approval gate. The isolate kind flips the endpoint's isolated
-   flag in the real inventory — nothing else touches a machine (SIM). */
+   flag in the real inventory - nothing else touches a machine (SIM). */
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -19,7 +19,7 @@ import {
 const KINDS = ['isolate', 'quarantine', 'killproc', 'disableacct'] as const
 
 const KIND_META: Record<string, { label: string; desc: string }> = {
-  isolate: { label: 'Network isolation', desc: 'Blocks endpoint traffic — real: Windows Firewall rules, 4h auto-revert.' },
+  isolate: { label: 'Network isolation', desc: 'Blocks endpoint traffic - real: Windows Firewall rules, 4h auto-revert.' },
   quarantine: { label: 'File quarantine', desc: 'Encrypts the file into the Kyo vault (AES-GCM) and removes it from disk.' },
   killproc: { label: 'Terminate process', desc: 'Kills a process after verifying its image path and creation time.' },
   disableacct: { label: 'Disable local account', desc: 'Disables a local account via NetUserSetInfo with admin guards.' },
@@ -64,7 +64,7 @@ export function LiveResponseCenter() {
   })
 
   /* Live process picker for killproc: the REAL-TIME process table (not the
-     event-history graph) — only processes that exist right now can be picked,
+     event-history graph) - only processes that exist right now can be picked,
      and the engine re-verifies pid + image path + start time on execution. */
   const { data: liveProcs, isLoading: pickerLoading } = useQuery({
     queryKey: ['live-processes-picker'],
@@ -148,12 +148,12 @@ export function LiveResponseCenter() {
         return
       }
       if (!pImage.trim() || !pCreatedAt.trim()) {
-        pushToast('err', 'Missing verification data', 'Termination is verified against the image path and start time — pick the process from the live list or fill both manually.')
+        pushToast('err', 'Missing verification data', 'Termination is verified against the image path and start time - pick the process from the live list or fill both manually.')
         return
       }
       // propose-time pre-check: the PID must exist in the live table right now
       if (IS_DESKTOP && liveProcs && liveProcs.items.length > 0 && !liveProcs.items.some((p) => p.pid === pid)) {
-        pushToast('err', 'Process already exited', `${pImage.trim()} (pid ${pid}) is not running anymore — re-pick it from the live list.`)
+        pushToast('err', 'Process already exited', `${pImage.trim()} (pid ${pid}) is not running anymore - re-pick it from the live list.`)
         return
       }
       params.pid = pid
@@ -175,7 +175,7 @@ export function LiveResponseCenter() {
     }
     try {
       await liveApi.proposeResponse(kind, epId, title.trim(), detail.trim(), params)
-      pushToast('ok', 'Proposal submitted', 'Awaiting approval — execution is real and audited')
+      pushToast('ok', 'Proposal submitted', 'Awaiting approval - execution is real and audited')
       setProposeOpen(false)
       setTitle('')
       setDetail('')
@@ -259,7 +259,7 @@ export function LiveResponseCenter() {
 
           {executing.length > 0 && (
             <div className="mt-3 rounded-xl border border-accent/40 bg-accent-soft/50 p-3">
-              <div className="text-[12.5px] font-bold">Executing now — server-side steps</div>
+              <div className="text-[12.5px] font-bold">Executing now - server-side steps</div>
               {executing.map((p) => (
                 <div key={p.id} className="mt-2">
                   <div className="flex items-center gap-2 text-[12px] font-semibold">{p.title}<Mono className="text-[10px] text-fg-subtle">{p.hostname}</Mono></div>
@@ -299,8 +299,8 @@ export function LiveResponseCenter() {
                       <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{KIND_META[p.kind]?.label ?? p.kind}</td>
                       <td className="px-2.5 py-1.5 font-mono text-[10.5px] text-fg-muted">{p.hostname}</td>
                       <td className="px-2.5 py-1.5"><GenericPill className={p.status === 'completed' ? 'pill-resolved' : p.status === 'failed' ? 'pill-fp !text-err' : 'pill-fp'}>{p.status}</GenericPill></td>
-                      <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{p.decidedBy ?? '—'}</td>
-                      <td className="px-2.5 py-1.5 font-mono text-[10px] text-fg-subtle">{p.decidedAt ? ago(new Date(p.decidedAt).getTime()) : '—'}</td>
+                      <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{p.decidedBy ?? '-'}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-[10px] text-fg-subtle">{p.decidedAt ? ago(new Date(p.decidedAt).getTime()) : '-'}</td>
                     </tr>
                   ))}
                   {history.length === 0 && (
@@ -369,7 +369,7 @@ export function LiveResponseCenter() {
             <ol className="space-y-2">
               {[
                 'An analyst proposes a response action with a scope note.',
-                'A second responder approves — no self-execution.',
+                'A second responder approves - no self-execution.',
                 'The server walks a fixed step list and writes each action to the audit ledger.',
                 'Isolate completions flip the endpoint\'s real isolated flag; lift reverses it.',
               ].map((t, i) => (
@@ -400,7 +400,7 @@ export function LiveResponseCenter() {
         </div>
       </div>
 
-      {/* Approval confirmation — destructive actions always restate target + impact */}
+      {/* Approval confirmation - destructive actions always restate target + impact */}
       <Modal
         open={!!confirmTarget}
         onClose={() => setConfirmId(null)}
@@ -489,8 +489,8 @@ export function LiveResponseCenter() {
               <KV
                 rows={[
                   { k: 'Proposed by', v: selected.proposedBy },
-                  { k: 'Decided by', v: selected.decidedBy ?? '—' },
-                  { k: 'Decided at', v: selected.decidedAt ? new Date(selected.decidedAt).toISOString() : '—', mono: true },
+                  { k: 'Decided by', v: selected.decidedBy ?? '-' },
+                  { k: 'Decided at', v: selected.decidedAt ? new Date(selected.decidedAt).toISOString() : '-', mono: true },
                   { k: 'Created at', v: new Date(selected.createdAt).toISOString(), mono: true },
                 ]}
               />
@@ -525,7 +525,7 @@ export function LiveResponseCenter() {
         {/* kind-specific targets */}
         {kind === 'killproc' && (
           <div className="space-y-2">
-            <Field label="Running process" hint="Live process table — pid, image path and start time are filled in for you (the engine verifies all three at execution)">
+            <Field label="Running process" hint="Live process table - pid, image path and start time are filled in for you (the engine verifies all three at execution)">
               {pickerLoading ? (
                 <div className="flex h-9 items-center rounded-lg border border-border bg-bg px-3 text-[11px] text-fg-subtle">Loading live processes…</div>
               ) : (
@@ -534,8 +534,8 @@ export function LiveResponseCenter() {
                   value={pPicked}
                   onChange={pickProcess}
                   options={[
-                    { value: '', label: '— select a running process —' },
-                    ...procOptions.map((n) => ({ value: String(n.pid), label: `${n.image} — pid ${n.pid}` })),
+                    { value: '', label: '- select a running process -' },
+                    ...procOptions.map((n) => ({ value: String(n.pid), label: `${n.image} - pid ${n.pid}` })),
                   ]}
                   className="w-full"
                 />
@@ -543,7 +543,7 @@ export function LiveResponseCenter() {
             </Field>
             {procOptions.length === 0 && !pickerLoading && (
               <div className="rounded-lg border border-dashed border-border p-2.5 text-[10px] text-fg-subtle">
-                Live process table unavailable — check the Collector page, or enter manually below.
+                Live process table unavailable - check the Collector page, or enter manually below.
               </div>
             )}
             {!pManual ? (
@@ -587,7 +587,7 @@ export function LiveResponseCenter() {
         <div className={cn('rounded-lg border p-2.5 text-[10px] leading-snug',
           IS_DESKTOP ? 'border-warn/50 bg-warn/5 text-fg-muted' : 'border-border text-fg-subtle')}>
           {IS_DESKTOP
-            ? <>Starts in <b>pending</b>. Approval executes <b>real</b> actions on this device (firewall, process, vault, account) — every step is audited. Isolation reverts automatically after 4 hours.</>
+            ? <>Starts in <b>pending</b>. Approval executes <b>real</b> actions on this device (firewall, process, vault, account) - every step is audited. Isolation reverts automatically after 4 hours.</>
             : <>Starts in <b>pending</b>. Execution runs as a staged step list on the server; approval sets the isolated flag for isolate actions.</>}
         </div>
       </Modal>

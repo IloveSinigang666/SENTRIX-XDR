@@ -1,4 +1,4 @@
-/* Login page — adapted from the Crextio reference: floating rounded card on a
+/* Login page - adapted from the Crextio reference: floating rounded card on a
    pastel glow backdrop, pill inputs, split layout with a visual panel carrying
    floating glass widgets. Right panel is a pure-CSS product glimpse (no photo
    asset). Theme, demo roles and live-API mode behave exactly as before. */
@@ -101,7 +101,7 @@ export function LoginPage() {
     <div className="login-backdrop grid min-h-full place-items-center px-4 py-10">
       <div className="relative grid w-full max-w-[1010px] overflow-hidden rounded-[28px] border border-border bg-panel shadow-2xl lg:grid-cols-[1fr_430px]">
 
-        {/* theme toggle — the reference's top-right circle button */}
+        {/* theme toggle - the reference's top-right circle button */}
         <button
           onClick={(e) => toggleTheme(centerOf(e))}
           aria-label="Toggle theme"
@@ -120,10 +120,10 @@ export function LoginPage() {
 
           <div className="mt-7 text-center">
             <h1 className="text-[22px] font-bold tracking-tight">Sign in to your workspace</h1>
-            <p className="mt-1 text-[12px] text-fg-subtle">Endpoint detection &amp; response — pick a mode{liveMode ? ' and enter your credentials' : ', role and continue'}.</p>
+            <p className="mt-1 text-[12px] text-fg-subtle">Endpoint detection &amp; response - pick a mode{liveMode ? ' and enter your credentials' : ', role and continue'}.</p>
           </div>
 
-          {/* mode switch — occupies the reference's Apple / Google slot */}
+          {/* mode switch - occupies the reference's Apple / Google slot */}
           <div className="mt-6 grid grid-cols-2 gap-2.5">
             <button
               onClick={() => pickMode(false)}
@@ -163,7 +163,7 @@ export function LoginPage() {
               {backend === 'down' && (
                 <>
                   <span className="h-1.5 w-1.5 rounded-full bg-warn" />
-                  Backend unavailable — demo mode still works
+                  Backend unavailable - demo mode still works
                 </>
               )}
             </div>
@@ -230,7 +230,7 @@ export function LoginPage() {
             <span>
               {liveMode
                 ? <>Seeded login: <span className="font-mono text-fg-muted">t.reyes@corp.local</span></>
-                : <>Prefilled demo credentials — anything works <Kbd>SIM</Kbd></>}
+                : <>Prefilled demo credentials - anything works <Kbd>SIM</Kbd></>}
             </span>
             <button onClick={() => setNotice((v) => !v)} className="flex-none font-semibold text-fg-muted underline underline-offset-2 hover:text-fg">
               Security notice
@@ -239,7 +239,7 @@ export function LoginPage() {
           {notice && (
             <div className="anim-fade mt-2 flex items-start gap-2 rounded-xl border border-dashed border-warn/50 bg-warn/5 p-2.5 text-[10.5px] leading-relaxed text-fg-muted">
               <TriangleAlert size={12} className="mt-0.5 flex-none text-warn" />
-              <span><b className="text-fg">Interactive design mockup.</b> Synthetic data only — no real endpoints, credentials or telemetry. Response actions are simulated.</span>
+              <span><b className="text-fg">Interactive design mockup.</b> Synthetic data only - no real endpoints, credentials or telemetry. Response actions are simulated.</span>
             </div>
           )}
         </div>

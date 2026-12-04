@@ -80,7 +80,7 @@ func TestProcKeys4688(t *testing.T) {
 	if n.Cmdline != "cmd /c whoami" {
 		t.Errorf("Cmdline = %q", n.Cmdline)
 	}
-	// No start time in the payload — the event ts fallback must be used.
+	// No start time in the payload - the event ts fallback must be used.
 	if n.Started != "2026-12-02T10:00:00.000Z" {
 		t.Errorf("Started = %q, want event ts fallback", n.Started)
 	}

@@ -1,4 +1,4 @@
-/* Collector page (desktop): the local telemetry pipeline for this device —
+/* Collector page (desktop): the local telemetry pipeline for this device -
    Windows Event Log channels, process/network snapshots, storage health. */
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -90,7 +90,7 @@ export function Collector() {
             <StatCard label="Database size" value={humanBytes(data.dbBytes)} sub="SQLite · 14d / 2 GiB cap" icon={<Database size={13} />} />
             <StatCard
               label="Last event"
-              value={data.lastEvent ? ago(new Date(data.lastEvent).getTime()) : '—'}
+              value={data.lastEvent ? ago(new Date(data.lastEvent).getTime()) : '-'}
               sub={data.lastEvent ? new Date(data.lastEvent).toLocaleTimeString() : 'waiting for telemetry'}
               icon={<HardDrive size={13} />}
             />

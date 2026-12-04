@@ -1,4 +1,4 @@
-/* Phase 1 live API client — talks to the local Go control plane.
+/* Phase 1 live API client - talks to the local Go control plane.
    Pages keep their mock-data path for demo mode; when a session is created
    through the live API they render real server data instead. */
 
@@ -151,7 +151,7 @@ export const liveApi = {
   revokeEndpoint: (id: string) =>
     call<LiveEndpoint>(`/api/endpoints/${id}/revoke`, { method: 'POST' }),
 
-  // Admin: bulk-delete events. Omitted fields mean "no restriction" — an
+  // Admin: bulk-delete events. Omitted fields mean "no restriction" - an
   // empty scope clears the whole table, so the UI must confirm.
   purgeEvents: (scope: { before?: string; types?: string[]; syntheticOnly?: boolean } = {}) =>
     call<{ deleted: number }>('/api/events/purge', {

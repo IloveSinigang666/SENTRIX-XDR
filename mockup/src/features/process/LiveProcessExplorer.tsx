@@ -1,5 +1,5 @@
 /* Process Explorer on live data: per-PID parent/child tree built from
-   process_create events, with the same inspector as the design mock —
+   process_create events, with the same inspector as the design mock -
    image path, user, start time, SHA-256, signature, network activity,
    related detections and a proposed-termination action. */
 import { useMemo, useState } from 'react'
@@ -57,7 +57,7 @@ function buildTree(graph: LiveProcessGraph): TreeNode[] {
     roots.push(byId.get(id)!)
     attach(id, null)
   }
-  // Anything left is part of a cycle with no root — surface it as a root too.
+  // Anything left is part of a cycle with no root - surface it as a root too.
   for (const [id] of byId) {
     if (visited.has(id)) continue
     roots.push(byId.get(id)!)
@@ -201,7 +201,7 @@ export function LiveProcessExplorer() {
   })
 
   /* Real-time process table: the graph is history, this is "running now".
-     Desktop-only route — the lab build skips it (graph-only UI there). */
+     Desktop-only route - the lab build skips it (graph-only UI there). */
   const { data: live } = useQuery({
     queryKey: ['live-process-table'],
     queryFn: liveApi.processesLive,
@@ -219,7 +219,7 @@ export function LiveProcessExplorer() {
   const all = useMemo(() => flatten(roots), [roots])
   const byId = useMemo(() => new Map(all.map((n) => [n.id, n])), [all])
   const picked = pickedId ? byId.get(pickedId) ?? null : null
-  // web/lab build: no live table — the simulated stepper ignores params anyway
+  // web/lab build: no live table - the simulated stepper ignores params anyway
   const runningNow = picked ? (IS_DESKTOP ? livePids.has(Number(picked.pid)) : true) : false
 
   const needle = q.trim().toLowerCase()
@@ -249,11 +249,11 @@ export function LiveProcessExplorer() {
     if (!picked || !activeId) return
     const image = picked.path || picked.image
     if (!picked.pid || !image || !picked.started) {
-      pushToast('err', 'Missing process details', 'This node lacks pid / image path / start time — the engine verifies all three before terminating.')
+      pushToast('err', 'Missing process details', 'This node lacks pid / image path / start time - the engine verifies all three before terminating.')
       return
     }
     if (IS_DESKTOP && livePids.size > 0 && !livePids.has(Number(picked.pid))) {
-      pushToast('err', 'Process already exited', `PID ${picked.pid} is not in the live process table anymore — re-pick it from the tree.`)
+      pushToast('err', 'Process already exited', `PID ${picked.pid} is not in the live process table anymore - re-pick it from the tree.`)
       return
     }
     setBusy(true)
@@ -282,7 +282,7 @@ export function LiveProcessExplorer() {
       return
     }
     if (IS_DESKTOP && livePids.size > 0 && !livePids.has(Number(picked.pid))) {
-      pushToast('err', 'Process already exited', `PID ${picked.pid} is not running anymore — the image file can only be quarantined while the process runs.`)
+      pushToast('err', 'Process already exited', `PID ${picked.pid} is not running anymore - the image file can only be quarantined while the process runs.`)
       return
     }
     setBusy(true)
@@ -335,7 +335,7 @@ export function LiveProcessExplorer() {
 
       {graph && roots.length === 0 && (
         <div className="rounded-xl border border-border bg-panel p-6">
-          <EmptyState title="No process data for this host" sub="process_create events build the graph — run an agent with process scanning enabled." icon={<Network size={18} />} />
+          <EmptyState title="No process data for this host" sub="process_create events build the graph - run an agent with process scanning enabled." icon={<Network size={18} />} />
         </div>
       )}
 
@@ -472,7 +472,7 @@ export function LiveProcessExplorer() {
                   </div>
                   {!runningNow && (
                     <div className="mt-1.5 text-[10px] leading-snug text-fg-subtle">
-                      Exited or not in the live table — only processes running right now can be terminated or quarantined.
+                      Exited or not in the live table - only processes running right now can be terminated or quarantined.
                     </div>
                   )}
                 </>

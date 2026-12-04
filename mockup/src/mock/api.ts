@@ -1,5 +1,5 @@
 /* ============================================================
-   Mock API — async boundary shaped like the future server.
+   Mock API - async boundary shaped like the future server.
    The stores consume these "responses"; swapping this file for a
    fetch client changes nothing else.
    ============================================================ */

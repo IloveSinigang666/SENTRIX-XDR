@@ -22,7 +22,7 @@ export async function apiRequest(
         body: body === undefined ? null : JSON.stringify(body),
       })
     } catch (e) {
-      // Tauri invoke rejects with a raw string from Rust — rethrow as a real
+      // Tauri invoke rejects with a raw string from Rust - rethrow as a real
       // Error so every catch site shows the actual cause, not 'unknown error'.
       throw e instanceof Error ? e : new Error(typeof e === 'string' ? e : JSON.stringify(e))
     }

@@ -1,4 +1,4 @@
-/* Center point of the clicked element — the origin for the theme reveal. */
+/* Center point of the clicked element - the origin for the theme reveal. */
 export function centerOf(e: { currentTarget: EventTarget | null }): { x: number; y: number } | undefined {
   const el = e.currentTarget as HTMLElement | null
   if (!el || typeof el.getBoundingClientRect !== 'function') return undefined

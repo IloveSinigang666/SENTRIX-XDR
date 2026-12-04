@@ -7,7 +7,7 @@
 // Trust model (v1): the pipe ACL admits SYSTEM, Administrators and the
 // consenting user; every frame must carry the one-time token the service
 // generated at spawn. A local admin can perform all of these operations by
-// hand anyway — the helper's job is consent + auditability, not malware
+// hand anyway - the helper's job is consent + auditability, not malware
 // defense.
 package main
 
@@ -84,7 +84,7 @@ func main() {
 		log.Fatalf("listen %s: %v", actions.AdminPipe, err)
 	}
 	defer l.Close()
-	log.Printf("elevated helper ready · vault %s", vaultDir)
+	log.Printf("elevated helper ready - vault %s", vaultDir)
 
 	// exit when the spawning service goes away (best effort)
 	parentDone := make(chan struct{})

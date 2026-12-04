@@ -52,7 +52,7 @@ export function Shell() {
     let alive = true
     void (async () => {
       // Fresh probe every round (failures are never cached), so the loop
-      // succeeds as soon as the service binds its pipe — typically <1s.
+      // succeeds as soon as the service binds its pipe - typically <1s.
       for (let i = 0; i < 60; i++) {
         if (await import('../../lib/desktop').then((m) => m.probeService(true))) {
           if (!alive) return
@@ -89,7 +89,7 @@ export function Shell() {
       .catch(() => setToken(null))
   }, [])
 
-  /* Live telemetry simulation — TanStack Query polling drives the mock ingest endpoint.
+  /* Live telemetry simulation - TanStack Query polling drives the mock ingest endpoint.
      A real API replaces mock/api.ts without touching the stores or pages. */
   useQuery({
     queryKey: ['telemetry-tick'],

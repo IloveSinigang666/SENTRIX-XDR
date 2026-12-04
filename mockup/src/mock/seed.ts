@@ -44,7 +44,7 @@ function D(
 
 export const seedDetections: Detection[] = [
   D('DET-1201', 'Periodic beacon-like outbound connections', 'critical', 86, 'new', 'EP-101', 'T1071.001', 'Application Layer Protocol: Web Protocols', 12, 'R-007',
-    'WS-LAB-01 initiated outbound HTTPS connections to 185.220.101.47 at a highly regular 60 s cadence over the past 2 hours — consistent with C2 beaconing rather than human browsing.',
+    'WS-LAB-01 initiated outbound HTTPS connections to 185.220.101.47 at a highly regular 60 s cadence over the past 2 hours - consistent with C2 beaconing rather than human browsing.',
     [{ label: 'Destination', value: '185.220.101.47:443', mono: true }, { label: 'Intervals observed', value: '60s ±1.2s (117 samples)' }, { label: 'Jitter', value: '1.9% (typical browsing > 15%)' }, { label: 'Process', value: 'C:\\Users\\svc_backup\\AppData\\Roaming\\rsash.exe', mono: true }, { label: 'Bytes out (2h)', value: '4.1 MB · request size constant 512 B' }],
     'Backup or monitoring software polling a fixed endpoint; scheduled maintenance scripts.',
     ['Isolate host (proposal pending approval)', 'Capture process memory of rsash.exe', 'Block destination at firewall', 'Pivot on file hash across all endpoints'], 'INC-2041'),
@@ -54,7 +54,7 @@ export const seedDetections: Detection[] = [
     'Software installers and admin tooling occasionally use encoded commands.',
     ['Review decoded command', 'Locate and hash written file', 'Check parent Word document origin'], 'INC-2041'),
   D('DET-1203', 'Volume shadow copy deletion via vssadmin', 'critical', 88, 'new', 'EP-101', 'T1490', 'Inhibit System Recovery', 41, 'R-011',
-    'vssadmin.exe was used to delete all existing volume shadow copies — a common precursor to destructive ransomware deployment.',
+    'vssadmin.exe was used to delete all existing volume shadow copies - a common precursor to destructive ransomware deployment.',
     [{ label: 'Process', value: 'vssadmin.exe (PID 7710)', mono: true }, { label: 'Command', value: 'vssadmin delete shadows /all /quiet', mono: true }, { label: 'Parent', value: 'cmd.exe ← powershell.exe (PID 4821)', mono: true }, { label: 'Shadow copies removed', value: '4' }],
     'Storage maintenance tasks; disk cleanup utilities.',
     ['Treat as pre-ransomware indicator', 'Verify backup integrity offline', 'Isolate before further encryption activity'], 'INC-2041'),
@@ -69,7 +69,7 @@ export const seedDetections: Detection[] = [
     'Vendor updaters sometimes self-schedule; names usually match the vendor.',
     ['Export task XML', 'Disable task pending analysis', 'Correlate with file telemetry'], 'INC-2041'),
   D('DET-1206', 'Mass file rename activity in user profile', 'high', 66, 'in_progress', 'EP-101', 'T1486', 'Data Encrypted for Impact', 63, 'R-012',
-    '412 files under D:\\Projects were renamed/modified within 90 seconds — an 18× deviation from this endpoint baseline. Consistent with pre-encryption staging.',
+    '412 files under D:\\Projects were renamed/modified within 90 seconds - an 18× deviation from this endpoint baseline. Consistent with pre-encryption staging.',
     [{ label: 'Scope', value: 'D:\\Projects\\**', mono: true }, { label: 'Rate', value: '412 events / 90s (baseline ~23/90s)' }, { label: 'Extensions', value: '.docx→.docx.tmp, .xlsx→.xlsx.tmp', mono: true }, { label: 'Process', value: 'rsash.exe (PID 8152)', mono: true }],
     'Build systems, sync clients and archive tools cause rename bursts.',
     ['Sample renamed files', 'Confirm encryption signatures', 'Stop at-risk shares'], 'INC-2041'),
@@ -80,21 +80,21 @@ export const seedDetections: Detection[] = [
     ['Verify script hash and reputation', 'Compare against software inventory']),
   D('DET-1208', 'Password spray against domain accounts', 'high', 81, 'in_progress', 'EP-103', 'T1110.003', 'Brute Force: Password Spraying', 34, 'R-003',
     '46 failed interactive logons across 31 distinct domain accounts from a single source within 12 minutes, then a success against a service account.',
-    [{ label: 'Source workstation', value: 'WS-LAB-03 (10.10.20.31)', mono: true }, { label: 'Failed logons', value: '46 across 31 accounts / 12 min' }, { label: 'Successful', value: 'CORP\\svc_reports (risk — investigate)' }, { label: 'Logon type', value: '10 (RemoteInteractive)' }],
+    [{ label: 'Source workstation', value: 'WS-LAB-03 (10.10.20.31)', mono: true }, { label: 'Failed logons', value: '46 across 31 accounts / 12 min' }, { label: 'Successful', value: 'CORP\\svc_reports (risk - investigate)' }, { label: 'Logon type', value: '10 (RemoteInteractive)' }],
     'Misconfigured monitoring agents and expired credentials can mimic sprays.',
     ['Reset svc_reports credentials', 'Block source at perimeter', 'Review MFA coverage'], 'INC-2042'),
   D('DET-1209', 'Security event log cleared', 'high', 83, 'in_progress', 'EP-103', 'T1070.001', 'Indicator Removal: Clear Windows Event Logs', 22, 'R-008',
     'The Windows Security event log was cleared using an account that also appears in the password-spray detection on this host.',
-    [{ label: 'Channel', value: 'Security', mono: true }, { label: 'Event', value: '1102 — log cleared', mono: true }, { label: 'Actor', value: 'CORP\\helpdesk_lv (escalated privilege)' }, { label: 'Prior size', value: '214 MB → 0' }],
+    [{ label: 'Channel', value: 'Security', mono: true }, { label: 'Event', value: '1102 - log cleared', mono: true }, { label: 'Actor', value: 'CORP\\helpdesk_lv (escalated privilege)' }, { label: 'Prior size', value: '214 MB → 0' }],
     'Administrators clear logs during decommissioning and disk pressure.',
     ['Correlate with password spray timeline', 'Interview account owner', 'Review forwarding pipeline'], 'INC-2042'),
   D('DET-1210', 'New local administrator account created', 'high', 77, 'new', 'EP-103', 'T1136.001', 'Create Account: Local Account', 18, 'R-006',
     'A new account backdoor_admin was created and added to the local Administrators group outside the change window.',
-    [{ label: 'Account', value: 'backdoor_admin', mono: true }, { label: 'Groups', value: 'Administrators' }, { label: 'Creator', value: 'CORP\\helpdesk_lv' }, { label: 'Time', value: '18 min ago (change window 22:00–04:00)' }],
+    [{ label: 'Account', value: 'backdoor_admin', mono: true }, { label: 'Groups', value: 'Administrators' }, { label: 'Creator', value: 'CORP\\helpdesk_lv' }, { label: 'Time', value: '18 min ago (change window 22:00-04:00)' }],
     'Onboarding automation and break-glass procedures.',
     ['Disable account pending review', 'Check for other unauthorized group changes'], 'INC-2042'),
   D('DET-1211', 'Office application spawned script interpreter', 'high', 72, 'contained', 'EP-107', 'T1566.001', 'Phishing: Spearphishing Attachment', 187, 'R-002',
-    'WINWORD.EXE spawned wscript.exe executing a .js file dropped to %TEMP% — classic malicious-document behavior.',
+    'WINWORD.EXE spawned wscript.exe executing a .js file dropped to %TEMP% - classic malicious-document behavior.',
     [{ label: 'Parent', value: 'WINWORD.EXE (PID 2210)', mono: true }, { label: 'Child', value: 'wscript.exe //B invoice_0447.js', mono: true }, { label: 'Dropped file', value: '%TEMP%\\invoice_0447.js', mono: true }, { label: 'User', value: 'CORP\\e.nguyen' }],
     'Corporate macro templates and guided add-ins can launch scripts.',
     ['Quarantine dropped script', 'Trace email in mail gateway', 'Scan endpoint for further drops'], 'INC-2043'),
@@ -104,7 +104,7 @@ export const seedDetections: Detection[] = [
     'Some enterprise agents use certutil for legitimate fetches.',
     ['Block domain at proxy', 'Delete payload', 'Add hash to blocklist'], 'INC-2043'),
   D('DET-1213', 'Unexpected child process of web server', 'medium', 58, 'resolved', 'EP-108', 'T1505.003', 'Server Software Component: Web Shell', 2880, 'R-013',
-    'www-data spawned /bin/sh following an HTTP POST to /uploads — consistent with a webshell probe. Subsequent scan found no persistence.',
+    'www-data spawned /bin/sh following an HTTP POST to /uploads - consistent with a webshell probe. Subsequent scan found no persistence.',
     [{ label: 'Parent', value: 'nginx (worker)' }, { label: 'Child', value: '/bin/sh -c id', mono: true }, { label: 'HTTP', value: 'POST /uploads/avatar.php 200' }, { label: 'Outcome', value: 'File removed, no persistence found' }],
     'CI/CD scripts occasionally execute shells from web roots.',
     ['Review uploads endpoint auth', 'Confirm patch level'], 'INC-2044'),
@@ -114,7 +114,7 @@ export const seedDetections: Detection[] = [
     'CDN and cloud ranges occasionally collide with feed data.',
     ['Pivot on process and hash', 'Add to perimeter blocklist'], 'INC-2041'),
   D('DET-1215', 'Unusual DNS query volume to newly observed domain', 'medium', 52, 'in_progress', 'EP-101', 'T1071.004', 'Application Layer Protocol: DNS', 35, 'R-007',
-    '218 TXT-record queries to cdn-updates-service.net within 10 minutes — domain first observed on this network 40 minutes ago.',
+    '218 TXT-record queries to cdn-updates-service.net within 10 minutes - domain first observed on this network 40 minutes ago.',
     [{ label: 'Domain', value: 'cdn-updates-service.net', mono: true }, { label: 'Query type', value: 'TXT (unusual for update domains)' }, { label: 'Volume', value: '218 queries / 10 min (baseline 0)' }, { label: 'Resolving process', value: 'rsash.exe (PID 8152)', mono: true }],
     'New SaaS rollouts create new domains; TXT storms can be licensing checks.',
     ['Sinkhole domain', 'Correlate with beacon detection'], 'INC-2041'),
@@ -150,7 +150,7 @@ export const seedDetections: Detection[] = [
     ['Quarantine binary (proposal pending)', 'Rotate exposed credentials', 'Hunt hash estate-wide'], 'INC-2041'),
   D('DET-1222', 'Failed logon burst from single workstation', 'medium', 55, 'resolved', 'EP-105', 'T1110.001', 'Brute Force', 8640, 'R-003',
     '28 consecutive failed logons for one account, ending when the user contacted the helpdesk (password expired).',
-    [{ label: 'Account', value: 'CORP\\kiosk_user' }, { label: 'Failures', value: '28 / 6 min' }, { label: 'Outcome', value: 'Benign — expired credentials' }],
+    [{ label: 'Account', value: 'CORP\\kiosk_user' }, { label: 'Failures', value: '28 / 6 min' }, { label: 'Outcome', value: 'Benign - expired credentials' }],
     'Expired passwords and locked sessions.',
     ['No action required']),
 ]
@@ -184,7 +184,7 @@ for (let day = 0; day < 7; day++) {
       ruleId: HIST_RULES[sev],
       ts,
       description: 'Historical detection retained from the seeded 7-day window (synthetic).',
-      evidence: [{ label: 'Source', value: 'Seeded history — no live evidence attached' }],
+      evidence: [{ label: 'Source', value: 'Seeded history - no live evidence attached' }],
       falsePositives: 'Historical record',
       steps: ['Review if recurs'],
       timeline: [{ ts, who: 'system', text: 'Detection opened (historical seed)', kind: 'open' }, { ts: ts + 30 * MIN, who: 'a.chen', text: 'Reviewed and closed', kind: 'status' }],
@@ -202,24 +202,24 @@ seedDetections
   .filter((d) => ['DET-1208', 'DET-1209', 'DET-1210'].includes(d.id))
   .forEach((d) => {
     d.timeline.push({ ts: d.ts + 4 * MIN, who: 'a.chen', text: 'Escalated to INC-2042 by correlation engine', kind: 'status' })
-    d.notes.push({ who: 'a.chen', ts: d.ts + 5 * MIN, text: 'Source workstation agent is offline — triage scheduled.' })
+    d.notes.push({ who: 'a.chen', ts: d.ts + 5 * MIN, text: 'Source workstation agent is offline - triage scheduled.' })
   })
 
 /* ---------------- incidents ---------------- */
 export const seedIncidents: Incident[] = [
   {
-    id: 'INC-2041', title: 'Suspected ransomware precursor activity — WS-LAB-01', sev: 'critical', status: 'investigating',
+    id: 'INC-2041', title: 'Suspected ransomware precursor activity - WS-LAB-01', sev: 'critical', status: 'investigating',
     endpointIds: ['EP-101'], detectionIds: ['DET-1201', 'DET-1202', 'DET-1203', 'DET-1204', 'DET-1205', 'DET-1206', 'DET-1214', 'DET-1215', 'DET-1221'],
     summary: 'A compressed chain on WS-LAB-01: malicious document → encoded PowerShell cradle → unsigned payload (rsash.exe) → scheduled-task persistence → credential-dump attempt → shadow-copy deletion and mass rename. The endpoint has not been isolated pending approval of proposal P-301. Backups verified intact as of 03:00.',
     owner: 't.reyes', opened: NOW - 41 * MIN, updated: NOW - 9 * MIN,
     timeline: [
-      { ts: NOW - 63 * MIN, who: 'system', text: 'Detection DET-1206 — mass rename staging observed under D:\\Projects (412 files / 90 s).', kind: 'detect' },
-      { ts: NOW - 58 * MIN, who: 'system', text: 'Detection DET-1205 — scheduled task persistence registered by unsigned binary.', kind: 'detect' },
-      { ts: NOW - 47 * MIN, who: 'system', text: 'Detection DET-1204 — LSASS handle access by the same unsigned binary.', kind: 'detect' },
-      { ts: NOW - 41 * MIN, who: 'system', text: 'Detection DET-1203 — shadow copies deleted via vssadmin. Severity raised to critical; incident opened.', kind: 'detect' },
-      { ts: NOW - 30 * MIN, who: 'system', text: 'Detection DET-1221 — YARA rule Y-002 matched the binary (4/4 strings).', kind: 'evidence' },
-      { ts: NOW - 26 * MIN, who: 'system', text: 'Detection DET-1202 — PowerShell download cradle executed from WINWORD.EXE.', kind: 'detect' },
-      { ts: NOW - 12 * MIN, who: 'system', text: 'Detection DET-1201 — beacon-like cadence to 185.220.101.47 confirmed (117 samples, 1.9% jitter).', kind: 'detect' },
+      { ts: NOW - 63 * MIN, who: 'system', text: 'Detection DET-1206 - mass rename staging observed under D:\\Projects (412 files / 90 s).', kind: 'detect' },
+      { ts: NOW - 58 * MIN, who: 'system', text: 'Detection DET-1205 - scheduled task persistence registered by unsigned binary.', kind: 'detect' },
+      { ts: NOW - 47 * MIN, who: 'system', text: 'Detection DET-1204 - LSASS handle access by the same unsigned binary.', kind: 'detect' },
+      { ts: NOW - 41 * MIN, who: 'system', text: 'Detection DET-1203 - shadow copies deleted via vssadmin. Severity raised to critical; incident opened.', kind: 'detect' },
+      { ts: NOW - 30 * MIN, who: 'system', text: 'Detection DET-1221 - YARA rule Y-002 matched the binary (4/4 strings).', kind: 'evidence' },
+      { ts: NOW - 26 * MIN, who: 'system', text: 'Detection DET-1202 - PowerShell download cradle executed from WINWORD.EXE.', kind: 'detect' },
+      { ts: NOW - 12 * MIN, who: 'system', text: 'Detection DET-1201 - beacon-like cadence to 185.220.101.47 confirmed (117 samples, 1.9% jitter).', kind: 'detect' },
       { ts: NOW - 9 * MIN, who: 't.reyes', text: 'Treating as pre-encryption. Do not reboot the host; capture memory first when isolation is approved.', kind: 'note' },
       { ts: NOW - 8 * MIN, who: 'a.chen', text: 'Proposed host isolation (P-301) and binary quarantine (P-302). Awaiting approval from incident owner.', kind: 'note' },
     ],
@@ -237,14 +237,14 @@ export const seedIncidents: Incident[] = [
     ],
   },
   {
-    id: 'INC-2042', title: 'Password spray and unauthorized account changes — SRV-DC-01', sev: 'high', status: 'investigating',
+    id: 'INC-2042', title: 'Password spray and unauthorized account changes - SRV-DC-01', sev: 'high', status: 'investigating',
     endpointIds: ['EP-103'], detectionIds: ['DET-1208', 'DET-1209', 'DET-1210', 'DET-1218'],
     summary: 'Password spray from WS-LAB-03 resulted in a successful logon to a service account. The Security log was subsequently cleared by a helpdesk account, and a new local administrator was created outside the change window. Treating WS-LAB-03 as possibly compromised (agent currently offline).',
     owner: 'a.chen', opened: NOW - 34 * MIN, updated: NOW - 14 * MIN,
     timeline: [
-      { ts: NOW - 34 * MIN, who: 'system', text: 'Detection DET-1208 — 46 failed logons across 31 accounts from 10.10.20.31, followed by success on svc_reports.', kind: 'detect' },
-      { ts: NOW - 22 * MIN, who: 'system', text: 'Detection DET-1209 — Security log cleared by helpdesk_lv.', kind: 'detect' },
-      { ts: NOW - 18 * MIN, who: 'system', text: 'Detection DET-1210 — backdoor_admin added to local Administrators group.', kind: 'detect' },
+      { ts: NOW - 34 * MIN, who: 'system', text: 'Detection DET-1208 - 46 failed logons across 31 accounts from 10.10.20.31, followed by success on svc_reports.', kind: 'detect' },
+      { ts: NOW - 22 * MIN, who: 'system', text: 'Detection DET-1209 - Security log cleared by helpdesk_lv.', kind: 'detect' },
+      { ts: NOW - 18 * MIN, who: 'system', text: 'Detection DET-1210 - backdoor_admin added to local Administrators group.', kind: 'detect' },
       { ts: NOW - 15 * MIN, who: 'a.chen', text: 'svc_reports credentials rotated; account temporarily disabled.', kind: 'action' },
       { ts: NOW - 14 * MIN, who: 'a.chen', text: 'Proposed disabling backdoor_admin (P-304).', kind: 'note' },
     ],
@@ -257,13 +257,13 @@ export const seedIncidents: Incident[] = [
     ],
   },
   {
-    id: 'INC-2043', title: 'Office macro chain downloading payload — WS-ENG-07', sev: 'medium', status: 'contained',
+    id: 'INC-2043', title: 'Office macro chain downloading payload - WS-ENG-07', sev: 'medium', status: 'contained',
     endpointIds: ['EP-107'], detectionIds: ['DET-1211', 'DET-1212', 'DET-1216'],
     summary: 'User opened a malicious invoice attachment; macro dropped and executed a script which fetched a payload via certutil. Local policy quarantined the double-extension executable; payload hash blocklisted. No lateral movement observed.',
     owner: 'a.chen', opened: NOW - 188 * MIN, updated: NOW - 120 * MIN,
     timeline: [
-      { ts: NOW - 188 * MIN, who: 'system', text: 'Detection DET-1211 — WINWORD spawned wscript executing invoice_0447.js.', kind: 'detect' },
-      { ts: NOW - 176 * MIN, who: 'system', text: 'Detection DET-1212 — certutil fetched p.bin from cdn-updates-service.net.', kind: 'detect' },
+      { ts: NOW - 188 * MIN, who: 'system', text: 'Detection DET-1211 - WINWORD spawned wscript executing invoice_0447.js.', kind: 'detect' },
+      { ts: NOW - 176 * MIN, who: 'system', text: 'Detection DET-1212 - certutil fetched p.bin from cdn-updates-service.net.', kind: 'detect' },
       { ts: NOW - 170 * MIN, who: 'system', text: 'Payload quarantined automatically; hash 4f8a…c21e blocklisted.', kind: 'action' },
       { ts: NOW - 120 * MIN, who: 'a.chen', text: 'Endpoint marked contained; user notified, attachment reported to mail gateway.', kind: 'action' },
     ],
@@ -275,12 +275,12 @@ export const seedIncidents: Incident[] = [
     ],
   },
   {
-    id: 'INC-2044', title: 'Web server spawning shell processes — SRV-WEB-01', sev: 'medium', status: 'closed',
+    id: 'INC-2044', title: 'Web server spawning shell processes - SRV-WEB-01', sev: 'medium', status: 'closed',
     endpointIds: ['EP-108'], detectionIds: ['DET-1213'],
     summary: 'A probe against /uploads caused nginx to spawn /bin/sh. Investigation found no persistence; the uploads endpoint has since required authentication and the incident was closed as a false alarm.',
     owner: 't.reyes', opened: NOW - 2880 * MIN, updated: NOW - 2600 * MIN,
     timeline: [
-      { ts: NOW - 2880 * MIN, who: 'system', text: 'Detection DET-1213 — www-data spawned /bin/sh -c id after POST /uploads.', kind: 'detect' },
+      { ts: NOW - 2880 * MIN, who: 'system', text: 'Detection DET-1213 - www-data spawned /bin/sh -c id after POST /uploads.', kind: 'detect' },
       { ts: NOW - 2870 * MIN, who: 'system', text: 'Access logs: 3 requests from 203.0.113.77, all 403 after first attempt.', kind: 'evidence' },
       { ts: NOW - 2600 * MIN, who: 't.reyes', text: 'Uploads endpoint authentication enforced; incident closed.', kind: 'action' },
     ],
@@ -293,7 +293,7 @@ export const seedIncidents: Incident[] = [
 export const seedRules: DetectionRule[] = [
   { id: 'R-001', name: 'Suspicious PowerShell Download Cradle', format: 'Sigma', sev: 'high', enabled: true, version: 3, hits7d: 14, lastHit: NOW - 26 * MIN, mitre: 'T1059.001', lastValidation: null, content: `title: Suspicious PowerShell Download Cradle\nid: 8f7c1a2e-44b1-4f6d-9a10-2c67e5f1b001\nstatus: stable\ndescription: Detects download-cradle patterns in PowerShell command lines.\nlogsource:\n    product: windows\n    service: powershell\ndetection:\n    sel_cradle:\n        CommandLine|contains:\n            - 'IEX (New-Object Net.WebClient'\n            - '.DownloadString('\n            - '.DownloadFile('\n    sel_encoded:\n        CommandLine|contains: '-enc '\n    condition: 1 of sel_*\ntags:\n    - attack.execution\n    - attack.t1059.001\nfalsepositives:\n    - Administrative scripts using Invoke-Expression\nlevel: high` },
   { id: 'R-002', name: 'Office Application Spawning Script Interpreter', format: 'Sigma', sev: 'high', enabled: true, version: 2, hits7d: 8, lastHit: NOW - 187 * MIN, mitre: 'T1566.001', lastValidation: null, content: `title: Office Application Spawning Script Interpreter\nid: 3c4e9b11-7d20-4a8f-b7c2-91d0a4e5b002\nstatus: stable\nlogsource:\n    product: windows\n    category: process_creation\ndetection:\n    sel_parent:\n        ParentImage|endswith:\n            - '\\\\WINWORD.EXE'\n            - '\\\\EXCEL.EXE'\n            - '\\\\POWERPNT.EXE'\n    sel_child:\n        Image|endswith:\n            - '\\\\wscript.exe'\n            - '\\\\cscript.exe'\n            - '\\\\mshta.exe'\n            - '\\\\powershell.exe'\n    condition: sel_parent and sel_child\ntags:\n    - attack.execution\n    - attack.t1566.001\nfalsepositives:\n    - Corporate macro templates\nlevel: high` },
-  { id: 'R-003', name: 'Password Spray — Failed Logon Burst', format: 'Sigma', sev: 'high', enabled: true, version: 4, hits7d: 21, lastHit: NOW - 34 * MIN, mitre: 'T1110.003', lastValidation: null, content: `title: Password Spray - Failed Logon Burst\nid: 5a1f7c33-8e44-4d9e-a2b3-6f0c7d9e1003\nstatus: stable\nlogsource:\n    product: windows\n    service: security\ndetection:\n    sel_fail:\n        EventID: 4625\n    timeframe: 12m\n    condition: sel_fail | count(TargetUserName) by IpAddress > 20\ntags:\n    - attack.credential_access\n    - attack.t1110.003\nfalsepositives:\n    - Expired credentials, misconfigured agents\nlevel: high` },
+  { id: 'R-003', name: 'Password Spray - Failed Logon Burst', format: 'Sigma', sev: 'high', enabled: true, version: 4, hits7d: 21, lastHit: NOW - 34 * MIN, mitre: 'T1110.003', lastValidation: null, content: `title: Password Spray - Failed Logon Burst\nid: 5a1f7c33-8e44-4d9e-a2b3-6f0c7d9e1003\nstatus: stable\nlogsource:\n    product: windows\n    service: security\ndetection:\n    sel_fail:\n        EventID: 4625\n    timeframe: 12m\n    condition: sel_fail | count(TargetUserName) by IpAddress > 20\ntags:\n    - attack.credential_access\n    - attack.t1110.003\nfalsepositives:\n    - Expired credentials, misconfigured agents\nlevel: high` },
   { id: 'R-004', name: 'Scheduled Task Creation or Modification', format: 'Sigma', sev: 'medium', enabled: true, version: 2, hits7d: 11, lastHit: NOW - 58 * MIN, mitre: 'T1053.005', lastValidation: null, content: `title: Scheduled Task Creation or Modification\nid: 7b2d8e44-9f55-4eaf-83c4-7a1d8e0f2004\nstatus: stable\ndetection:\n    sel_evt:\n        EventID:\n            - 4698\n            - 4699\n            - 4702\n    filter_known:\n        TaskName|startswith: '\\\\Microsoft\\\\Windows\\\\'\n    condition: sel_evt and not filter_known\ntags:\n    - attack.persistence\n    - attack.t1053.005\nfalsepositives:\n    - Software deployment systems\nlevel: medium` },
   { id: 'R-005', name: 'Registry Run Key Modification', format: 'Sigma', sev: 'medium', enabled: true, version: 1, hits7d: 6, lastHit: NOW - 71 * MIN, mitre: 'T1547.001', lastValidation: null, content: `title: Registry Run Key Modification by Script Interpreter\nid: 9c3e9f55-aa66-4fb0-94d5-8b2e9f1a3005\nstatus: testing\ndetection:\n    sel_keys:\n        TargetObject|contains:\n            - 'CurrentVersion\\\\Run'\n    sel_proc:\n        Image|endswith:\n            - '\\\\powershell.exe'\n            - '\\\\wscript.exe'\n            - '\\\\cmd.exe'\n    condition: sel_keys and sel_proc\ntags:\n    - attack.persistence\n    - attack.t1547.001\nfalsepositives:\n    - Installers and updaters\nlevel: medium` },
   { id: 'R-006', name: 'Local Admin Account Created', format: 'Sigma', sev: 'high', enabled: true, version: 1, hits7d: 2, lastHit: NOW - 18 * MIN, mitre: 'T1136.001', lastValidation: null, content: `title: Local Account Created and Added to Administrators\nid: 1d4f0a66-bb77-4ac1-85e6-9c3f0a2b4006\nstatus: stable\ndetection:\n    sel_create:\n        EventID: 4720\n    sel_admin:\n        EventID: 4732\n        GroupName: 'Administrators'\n    timeframe: 5m\n    condition: sel_create and sel_admin\ntags:\n    - attack.persistence\n    - attack.t1136.001\nfalsepositives:\n    - Onboarding automation\nlevel: high` },
@@ -310,22 +310,22 @@ export const seedRules: DetectionRule[] = [
 export const seedIocs: Ioc[] = [
   { value: '185.220.101.47', type: 'ip', verdict: 'malicious', sources: ['OTX', 'AbuseIPDB'], confidence: 92, firstSeen: NOW - 19 * DAY, lastSeen: NOW - 9 * MIN, context: 'C2 infrastructure (beacon destination)' },
   { value: 'cdn-updates-service.net', type: 'domain', verdict: 'malicious', sources: ['OTX', 'ThreatFox'], confidence: 85, firstSeen: NOW - 2 * DAY, lastSeen: NOW - 13 * MIN, context: 'Payload delivery + TXT-based C2' },
-  { value: '8c12f7d0a4e1b6c3f9d2a8e5b1c4f7d0e3a6b9c2f5d8a1e4b7c0f3d6a9e2b5c8', type: 'sha256', verdict: 'malicious', sources: ['OTX', 'VirusTotal'], confidence: 96, firstSeen: NOW - 19 * DAY, lastSeen: NOW - 30 * MIN, context: 'rsash.exe — cred-dumper / ransomware staging' },
+  { value: '8c12f7d0a4e1b6c3f9d2a8e5b1c4f7d0e3a6b9c2f5d8a1e4b7c0f3d6a9e2b5c8', type: 'sha256', verdict: 'malicious', sources: ['OTX', 'VirusTotal'], confidence: 96, firstSeen: NOW - 19 * DAY, lastSeen: NOW - 30 * MIN, context: 'rsash.exe - cred-dumper / ransomware staging' },
   { value: '45.155.204.16', type: 'ip', verdict: 'malicious', sources: ['ThreatFox'], confidence: 88, firstSeen: NOW - 6 * DAY, lastSeen: NOW - 640 * MIN, context: 'Payload host /pload.bin' },
   { value: 'hxxp://45.155.204.16/pload.bin', type: 'url', verdict: 'malicious', sources: ['ThreatFox'], confidence: 90, firstSeen: NOW - 6 * DAY, lastSeen: NOW - 640 * MIN, context: 'Ingress tool transfer' },
   { value: '4f8a91c2d7e6b3a0f5c8d1e4a7b0c3f6d9e2a5b8c1f4d7e0a3b6c9f2d5e8a1b4', type: 'sha256', verdict: 'malicious', sources: ['VirusTotal'], confidence: 78, firstSeen: NOW - 2 * DAY, lastSeen: NOW - 120 * MIN, context: 'invoice.pdf.exe dropper' },
   { value: 'secure-log-metrics.com', type: 'domain', verdict: 'suspicious', sources: ['OTX'], confidence: 61, firstSeen: NOW - 11 * DAY, lastSeen: NOW - 2880 * MIN, context: 'Newly registered, log-themed typosquat' },
   { value: '91.219.237.22', type: 'ip', verdict: 'suspicious', sources: ['AbuseIPDB'], confidence: 57, firstSeen: NOW - 30 * DAY, lastSeen: NOW - 4320 * MIN, context: 'Reported brute-force source (shared hosting)' },
   { value: 'b21e77c0d4a8f3b6e9c2d5a8b1e4f7c0d3a6b9e2c5f8d1a4e7b0c3f6d9a2e5b8', type: 'sha256', verdict: 'suspicious', sources: ['OTX'], confidence: 52, firstSeen: NOW - 15 * DAY, lastSeen: NOW - 1440 * MIN, context: 'Macro dropper variant (low prevalence)' },
-  { value: '10.10.20.31', type: 'ip', verdict: 'suspicious', sources: ['Internal'], confidence: 71, firstSeen: NOW - 2 * DAY, lastSeen: NOW - 22 * MIN, context: 'Internal — source of password spray (WS-LAB-03)' },
-  { value: 'telemetry-sync.azureedge.net', type: 'domain', verdict: 'clean', sources: ['OTX', 'VirusTotal'], confidence: 98, firstSeen: NOW - 210 * DAY, lastSeen: NOW - 60 * MIN, context: 'Vendor update CDN — allowlisted' },
-  { value: 'graph.microsoft.com', type: 'domain', verdict: 'clean', sources: ['Internal'], confidence: 99, firstSeen: NOW - 365 * DAY, lastSeen: NOW - 2 * MIN, context: 'Microsoft API — allowlisted' },
+  { value: '10.10.20.31', type: 'ip', verdict: 'suspicious', sources: ['Internal'], confidence: 71, firstSeen: NOW - 2 * DAY, lastSeen: NOW - 22 * MIN, context: 'Internal - source of password spray (WS-LAB-03)' },
+  { value: 'telemetry-sync.azureedge.net', type: 'domain', verdict: 'clean', sources: ['OTX', 'VirusTotal'], confidence: 98, firstSeen: NOW - 210 * DAY, lastSeen: NOW - 60 * MIN, context: 'Vendor update CDN - allowlisted' },
+  { value: 'graph.microsoft.com', type: 'domain', verdict: 'clean', sources: ['Internal'], confidence: 99, firstSeen: NOW - 365 * DAY, lastSeen: NOW - 2 * MIN, context: 'Microsoft API - allowlisted' },
 ]
 
 export const seedProviders: TIProvider[] = [
   { id: 'otx', name: 'AlienVault OTX', abbr: 'OTX', color: '#3B82F6', status: 'ok', quotaPct: 62, lastSync: NOW - 22 * MIN, latency: '180 ms', kinds: 'hashes, IPs, domains, URLs' },
   { id: 'aip', name: 'AbuseIPDB', abbr: 'AIP', color: '#F97316', status: 'ok', quotaPct: 48, lastSync: NOW - 14 * MIN, latency: '95 ms', kinds: 'IP reputation' },
-  { id: 'tfx', name: 'ThreatFox', abbr: 'TFX', color: '#EF4444', status: 'degraded', quotaPct: 91, lastSync: NOW - 64 * MIN, latency: '—', kinds: 'IOCs (C2, payloads)' },
+  { id: 'tfx', name: 'ThreatFox', abbr: 'TFX', color: '#EF4444', status: 'degraded', quotaPct: 91, lastSync: NOW - 64 * MIN, latency: '-', kinds: 'IOCs (C2, payloads)' },
   { id: 'vt', name: 'VirusTotal', abbr: 'VT', color: '#22C55E', status: 'ok', quotaPct: 35, lastSync: NOW - 31 * MIN, latency: '240 ms', kinds: 'file & URL verdicts' },
   { id: 'cti', name: 'MITRE ATT&CK', abbr: 'CTI', color: '#8B5CF6', status: 'ok', quotaPct: 0, lastSync: NOW - 1440 * MIN, latency: 'local mirror', kinds: 'technique mappings' },
 ]
@@ -371,7 +371,7 @@ export const seedAudit: AuditEntry[] = (() => {
   return auditSeeds.map((a, i) => {
     const ts = NOW - a.minAgo * MIN
     const hash = chainHash(`${prev}|${ts}|${a.actor}|${a.action}|${a.target}`)
-    const entry: AuditEntry = { id: `AUD-${7000 + i}`, ts, actor: a.actor, action: a.action, target: a.target, ip: a.actor === 'system' ? '—' : '10.10.50.' + ((i % 6) + 2), result: a.result, prevHash: prev, hash }
+    const entry: AuditEntry = { id: `AUD-${7000 + i}`, ts, actor: a.actor, action: a.action, target: a.target, ip: a.actor === 'system' ? '-' : '10.10.50.' + ((i % 6) + 2), result: a.result, prevHash: prev, hash }
     prev = hash
     return entry
   })
@@ -398,14 +398,14 @@ export const seedSavedSearches: SavedSearch[] = [
 export const seedReports: Report[] = [
   { id: 'REP-01', name: 'Weekly posture report', type: 'posture', status: 'completed', progress: 100, created: NOW - 3 * DAY, sizeKb: 412, by: 'scheduler' },
   { id: 'REP-02', name: 'Incident dossier INC-2039', type: 'incidents', status: 'completed', progress: 100, created: NOW - 6 * DAY, sizeKb: 1100, by: 'a.chen' },
-  { id: 'REP-03', name: 'Rule performance — October', type: 'rules', status: 'completed', progress: 100, created: NOW - 29 * DAY, sizeKb: 268, by: 'scheduler' },
+  { id: 'REP-03', name: 'Rule performance - October', type: 'rules', status: 'completed', progress: 100, created: NOW - 29 * DAY, sizeKb: 268, by: 'scheduler' },
 ]
 
 export const seedNotifications: Notification[] = [
   { id: 'N-01', sev: 'critical', title: 'DET-1201 · Beacon-like cadence confirmed', body: 'WS-LAB-01 → 185.220.101.47 at 60 s cadence', ts: NOW - 12 * MIN, read: false, route: '/detections' },
   { id: 'N-02', sev: 'critical', title: 'INC-2041 created · Ransomware precursor', body: 'Correlation engine opened a critical incident for WS-LAB-01', ts: NOW - 41 * MIN, read: false, route: '/incidents' },
   { id: 'N-03', sev: 'high', title: 'DET-1221 · YARA match', body: 'Credential-dumper signature on rsash.exe', ts: NOW - 30 * MIN, read: false, route: '/detections' },
-  { id: 'N-04', sev: 'medium', title: 'Agent offline · WS-LAB-03', body: 'Last heartbeat 2 h ago — possible tampering', ts: NOW - 132 * MIN, read: true, route: '/agents' },
+  { id: 'N-04', sev: 'medium', title: 'Agent offline · WS-LAB-03', body: 'Last heartbeat 2 h ago - possible tampering', ts: NOW - 132 * MIN, read: true, route: '/agents' },
   { id: 'N-05', sev: 'medium', title: 'ThreatFox sync degraded', body: 'Provider quota at 91%', ts: NOW - 64 * MIN, read: true, route: '/intel' },
   { id: 'N-06', sev: 'high', title: 'DET-1208 · Password spray in progress', body: '46 failed logons from 10.10.20.31', ts: NOW - 34 * MIN, read: false, route: '/detections' },
 ]
@@ -424,7 +424,7 @@ export const seedTrees: Record<string, ProcessNode> = {
             N('MsMpEng.exe', 2120, 1148, 'SYSTEM', 'C:\\ProgramData\\Microsoft\\Windows Defender\\MsMpEng.exe', 'signed', 'ok', [], { net: [{ d: '10.10.50.10:443', p: 'Defender cloud' }] }),
           ]),
           N('spoolsv.exe', 1420, 832, 'SYSTEM', 'C:\\Windows\\System32\\spoolsv.exe', 'signed', 'ok'),
-          N('SysTelemetrySvc (svc.exe)', 2210, 832, 'SYSTEM', 'C:\\ProgramData\\stl\\svc.exe', 'unsigned', 'low', [], { dets: ['DET-1218'], created: '4 h ago', hash: '1e77…aa02', note: 'Rare service installation — under review' }),
+          N('SysTelemetrySvc (svc.exe)', 2210, 832, 'SYSTEM', 'C:\\ProgramData\\stl\\svc.exe', 'unsigned', 'low', [], { dets: ['DET-1218'], created: '4 h ago', hash: '1e77…aa02', note: 'Rare service installation - under review' }),
         ]),
         N('lsass.exe', 712, 568, 'SYSTEM', 'C:\\Windows\\System32\\lsass.exe', 'signed', 'ok', [], { dets: ['DET-1204'], note: 'Target of credential-dump attempt' }),
       ]),

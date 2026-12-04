@@ -58,7 +58,7 @@ func Open(path string) (*DB, error) {
 		"&_pragma=foreign_keys(1)" +
 		"&_pragma=synchronous(NORMAL)" +
 		// Immediate transactions serialize writers at BEGIN instead of failing
-		// at first write — the audit chain and enrollment redemption rely on
+		// at first write - the audit chain and enrollment redemption rely on
 		// read-then-write inside one transaction.
 		"&_txlock=immediate"
 	raw, err := sql.Open("sqlite", dsn)
@@ -190,5 +190,5 @@ func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return s[:n] + "..."
 }

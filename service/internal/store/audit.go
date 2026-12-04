@@ -1,6 +1,6 @@
 package store
 
-// Append-only, hash-chained audit ledger — SQLite port of
+// Append-only, hash-chained audit ledger - SQLite port of
 // server/internal/store/audit.go. The pg advisory lock becomes an IMMEDIATE
 // transaction (set via _txlock=immediate): readers of the head and the
 // insert are serialized, so the chain cannot fork. The DTOs come from the

@@ -1,6 +1,6 @@
 package store
 
-// Response actions, webhooks and bench — SQLite port of
+// Response actions, webhooks and bench - SQLite port of
 // server/internal/store/integration.go. The response engine's write paths
 // (Insert/Start/Reject/State/Bump/Complete/Isolated) mirror the Postgres
 // implementation in server/internal/store/respond.go.

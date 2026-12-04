@@ -17,7 +17,7 @@ import {
 
 const PAGE = 100
 
-// Generic WEL types ("security_event" & co) hide which Event ID arrived —
+// Generic WEL types ("security_event" & co) hide which Event ID arrived -
 // surface it, e.g. "security_event·5156", when the payload carries one.
 function typeLabel(e: { type: string; payload: Record<string, unknown> }): string {
   const eid = e.payload?.eventId
@@ -304,7 +304,7 @@ export function LiveEvents() {
         <div className="space-y-3 text-[12px] text-fg-muted">
           <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-[11.5px] text-fg">
             Deletes telemetry permanently. Detections keep their evidence copies, but the
-            process graph and report history rebuild from events — purging everything
+            process graph and report history rebuild from events - purging everything
             empties them until the next agent cycle.
           </div>
           <div className="space-y-1.5">

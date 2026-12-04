@@ -205,7 +205,7 @@ export function DetectionCenter() {
                         </button>
                       ) : selected.endpointId}
                       <span>·</span>
-                      <span>{selected.mitre !== 'none' ? `${selected.mitre} — ${selected.technique}` : selected.technique}</span>
+                      <span>{selected.mitre !== 'none' ? `${selected.mitre} - ${selected.technique}` : selected.technique}</span>
                     </div>
                   </div>
                 </div>
@@ -284,7 +284,7 @@ export function DetectionCenter() {
                         { k: 'Rule', v: selected.ruleId, mono: true },
                         { k: 'MITRE', v: selected.mitre, mono: true },
                         { k: 'Source', v: selected.id.startsWith('DET-95') ? 'live simulation' : 'seeded dataset' },
-                        { k: 'Incident', v: incident?.id ?? '—', mono: true },
+                        { k: 'Incident', v: incident?.id ?? '-', mono: true },
                       ]}
                     />
                   </div>
@@ -323,7 +323,7 @@ export function DetectionCenter() {
                   <div className="mt-2 flex gap-2">
                     <input
                       className={inputCls}
-                      placeholder={canWrite ? 'Add an investigation note…' : 'Read-only role — notes disabled'}
+                      placeholder={canWrite ? 'Add an investigation note…' : 'Read-only role - notes disabled'}
                       value={note}
                       disabled={!canWrite}
                       onChange={(e) => setNote(e.target.value)}
@@ -350,7 +350,7 @@ export function DetectionCenter() {
 
               {selected.status === 'false_positive' && (
                 <div className="flex items-center gap-2 border-t border-border px-3.5 py-2 text-[11px] text-fg-subtle">
-                  <CheckCircle2 size={12} className="text-ok" /> Marked as false positive — retained for detection tuning.
+                  <CheckCircle2 size={12} className="text-ok" /> Marked as false positive - retained for detection tuning.
                 </div>
               )}
               {selected.status === 'resolved' && (

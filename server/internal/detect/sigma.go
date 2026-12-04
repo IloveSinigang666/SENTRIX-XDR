@@ -96,7 +96,7 @@ func SigmaToRule(content string) (name string, severity, mitre string, specJSON 
 	return doc.Title, severity, mitre, string(b), nil
 }
 
-// parseSelKey maps "Field", "Field|contains", "Field|in_iocs" …
+// parseSelKey maps "Field", "Field|contains", "Field|in_iocs" ...
 func parseSelKey(key string) (field, op, iocType string) {
 	parts := strings.Split(key, "|")
 	field = strings.TrimSpace(parts[0])

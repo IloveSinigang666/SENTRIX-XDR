@@ -148,7 +148,7 @@ export function LiveAgents() {
         <StatCard label="Agents online" value={online} sub={`${agents.length - online} offline · ${agents.length} enrolled`} icon={<ShieldCheck size={13} />} valueClass="text-ok" />
         <StatCard label="Pending enrollments" value={pending.length} sub={isAdmin ? 'unredeemed, unexpired codes' : 'admin-only'} icon={<KeyRound size={13} />} />
         <StatCard label="Deployment groups" value={groups.length} sub="reporting scopes" icon={<Monitor size={13} />} />
-        <StatCard label="Bench" value={bench ? `${Math.round(bench.eventsPerSec)}/s` : '—'} sub="ingest throughput" icon={<Cog size={13} />} />
+        <StatCard label="Bench" value={bench ? `${Math.round(bench.eventsPerSec)}/s` : '-'} sub="ingest throughput" icon={<Cog size={13} />} />
       </div>
 
       <Tabs
@@ -307,7 +307,7 @@ export function LiveAgents() {
                             </td>
                             <td className="px-2.5 py-2"><Mono className="text-[10px] text-fg-subtle">{fmtTime(new Date(c.createdAt).getTime())}</Mono></td>
                             <td className="px-2.5 py-2"><Mono className="text-[10px] text-fg-subtle">{expired ? 'expired' : fmtTime(new Date(c.expiresAt).getTime())}</Mono></td>
-                            <td className="px-2.5 py-2">{c.redeemedBy ? <Mono className="text-[10.5px] text-fg-muted">{c.redeemedBy}</Mono> : <span className="text-[10px] text-fg-subtle">—</span>}</td>
+                            <td className="px-2.5 py-2">{c.redeemedBy ? <Mono className="text-[10.5px] text-fg-muted">{c.redeemedBy}</Mono> : <span className="text-[10px] text-fg-subtle">-</span>}</td>
                             <td className="px-2.5 py-2 text-right">
                               {c.status === 'pending' && !expired && (
                                 <Button size="sm" variant="danger" className="!px-1.5 !py-0.5 !text-[10px]" onClick={() => void revokeCode(c.code)}>
@@ -364,7 +364,7 @@ export function LiveAgents() {
             </Button>
           </div>
           <div className="mt-2 text-[10px] leading-snug text-fg-subtle">
-            Server-side CSV exports (SIEM-friendly). Webhooks push new detections with an HMAC-SHA256 signature header (X-Aegis-Signature) — manage them via the API.
+            Server-side CSV exports (SIEM-friendly). Webhooks push new detections with an HMAC-SHA256 signature header (X-Aegis-Signature) - manage them via the API.
           </div>
         </div>
       </div>
@@ -416,7 +416,7 @@ export function LiveAgents() {
           </div>
         </div>
         <div className="mt-3 text-[10.5px] text-fg-subtle">
-          Target: <Mono>{revokeTarget?.id}</Mono> · {revokeTarget?.os} · last heartbeat {revokeTarget?.lastHeartbeatAt ? ago(new Date(revokeTarget.lastHeartbeatAt).getTime()) : '—'}
+          Target: <Mono>{revokeTarget?.id}</Mono> · {revokeTarget?.os} · last heartbeat {revokeTarget?.lastHeartbeatAt ? ago(new Date(revokeTarget.lastHeartbeatAt).getTime()) : '-'}
         </div>
       </Modal>
 

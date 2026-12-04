@@ -19,7 +19,7 @@ type RuleSpec struct {
 	Threshold *Threshold `json:"threshold,omitempty"`
 }
 
-// Match.Value accepts both JSON strings and numbers — some seeded rules use
+// Match.Value accepts both JSON strings and numbers - some seeded rules use
 // numeric event IDs; comparisons always use the string form.
 type Match struct {
 	Type  string     `json:"type"`
@@ -216,7 +216,7 @@ func (e *Engine) Start(ctx context.Context, every time.Duration) {
 }
 
 // DetectionDetail is the enriched detection view flushWebhooks needs to
-// build the SOAR-shaped webhook envelope (defined here to avoid a detect →
+// build the SOAR-shaped webhook envelope (defined here to avoid a detect ->
 // store import cycle; stores adapt their full DTOs to it).
 type DetectionDetail struct {
 	ID          string
@@ -290,7 +290,7 @@ func (e *Engine) matchRules(ctx context.Context, rules []RuleRow) error {
 	return nil
 }
 
-// fireMatchRule: any new matching event on an endpoint → one open detection
+// fireMatchRule: any new matching event on an endpoint -> one open detection
 // per (rule, endpoint) with evidence sample.
 func (e *Engine) fireMatchRule(ctx context.Context, ruleID, name, sev, mitre string, m *Match) error {
 	hits, err := e.st.MatchEvents(ctx, MatchQuery{
@@ -329,7 +329,7 @@ func (e *Engine) fireMatchRule(ctx context.Context, ruleID, name, sev, mitre str
 	return nil
 }
 
-// fireThresholdRule: group_by endpoint over a window; breach → detection.
+// fireThresholdRule: group_by endpoint over a window; breach -> detection.
 func (e *Engine) fireThresholdRule(ctx context.Context, ruleID, name, sev, mitre string, t *Threshold) error {
 	if t.Count <= 0 || t.WindowMinutes <= 0 {
 		return nil

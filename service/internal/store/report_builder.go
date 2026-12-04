@@ -1,6 +1,6 @@
 package store
 
-// Investigation report bodies — SQLite port of
+// Investigation report bodies - SQLite port of
 // server/internal/store/report_builder.go.
 
 import (
@@ -16,7 +16,7 @@ func (s *DB) BuildReportBody(ctx context.Context, kind string) (string, error) {
 	line := func(format string, a ...any) { b.WriteString(fmt.Sprintf(format+"\n", a...)) }
 	now := time.Now().UTC()
 
-	line("AEGIS EDR — %s REPORT", strings.ToUpper(kind))
+	line("AEGIS EDR - %s REPORT", strings.ToUpper(kind))
 	line("generated %s (UTC)", now.Format("2006-01-02 15:04:05"))
 	line(strings.Repeat("=", 60))
 	line("")

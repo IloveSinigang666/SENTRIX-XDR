@@ -1,5 +1,5 @@
 /* ============================================================
-   Domain store — every action mutates collections AND cascades:
+   Domain store - every action mutates collections AND cascades:
    toast + notification + hash-chained audit entry. Timers drive
    the simulated async workflows (proposals, diagnostics, reports,
    rule tests, enrollment check-in) so progress continues even when
@@ -134,7 +134,7 @@ export const useData = create<DataState>()((set, get) => {
         actor,
         action,
         target,
-        ip: actor === 'system' ? '—' : '10.10.50.2',
+        ip: actor === 'system' ? '-' : '10.10.50.2',
         result,
         prevHash: prev,
         hash,
@@ -242,7 +242,7 @@ export const useData = create<DataState>()((set, get) => {
       const ep = get().endpoints.find((e) => e.id === det.endpointId)
       const inc: Incident = {
         id: incId,
-        title: `${det.title} — ${ep?.hostname ?? det.endpointId}`,
+        title: `${det.title} - ${ep?.hostname ?? det.endpointId}`,
         sev: det.sev,
         status: 'investigating',
         endpointIds: [det.endpointId],
@@ -362,7 +362,7 @@ export const useData = create<DataState>()((set, get) => {
       }))
       appendAudit('RESPONSE_APPROVE', `${id} · ${p.type}`, actor)
       notify('high', `Response approved · ${p.title}`, `Executing on ${p.endpointId} (simulated)`, '/response')
-      ui().pushToast('ok', 'Approved — executing', `${id} is running step-by-step`)
+      ui().pushToast('ok', 'Approved - executing', `${id} is running step-by-step`)
 
       let step = 0
       const timer = setInterval(() => {
@@ -381,7 +381,7 @@ export const useData = create<DataState>()((set, get) => {
               : s.endpoints,
           }))
           appendAudit('RESPONSE_COMPLETE', `${id} · ${p.type}`, 'system')
-          notify('info', `Response completed · ${p.title}`, `${p.endpointId} — simulated, no live change`, '/response')
+          notify('info', `Response completed · ${p.title}`, `${p.endpointId} - simulated, no live change`, '/response')
           ui().pushToast('ok', 'Response completed', `${p.type.replace('acct', ' account')} finished (simulated)`)
         } else {
           set((s) => ({ proposals: s.proposals.map((x) => (x.id === id ? { ...x, stepIdx: step } : x)) }))
@@ -452,7 +452,7 @@ export const useData = create<DataState>()((set, get) => {
       }))
       appendAudit('RULE_CREATE', `${id} · ${name}`, actor)
       notify('info', 'Detection rule created', `${id} · ${name} (disabled until enabled)`, '/rules')
-      ui().pushToast('ok', 'Rule created', `${id} added — enable when ready`)
+      ui().pushToast('ok', 'Rule created', `${id} added - enable when ready`)
     },
 
     startRuleTest: (id) => {
@@ -594,7 +594,7 @@ export const useData = create<DataState>()((set, get) => {
       const report: Report = { id, name, type, status: 'queued', progress: 0, created: Date.now(), by: actor }
       set((s) => ({ reports: [report, ...s.reports] }))
       appendAudit('REPORT_GENERATE', `${id} · ${type}`, actor)
-      ui().pushToast('info', 'Report queued', `${name} — generating`)
+      ui().pushToast('info', 'Report queued', `${name} - generating`)
       const iv = setInterval(() => {
         const cur = get().reports.find((r) => r.id === id)
         if (!cur) {

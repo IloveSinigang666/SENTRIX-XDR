@@ -171,7 +171,7 @@ func (l *Local) intelKeyTest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "unknown provider kind")
 		return
 	}
-	// stored key first, env fallback — same order the resolver uses
+	// stored key first, env fallback - same order the resolver uses
 	key := ""
 	if enc, err := l.DB.GetSetting(r.Context(), settingKeyForKind(kind)); err == nil && enc != "" {
 		if plain, derr := DecryptKey(enc); derr == nil {
@@ -216,9 +216,9 @@ func envKeyForKind(kind string) string {
 
 func maskKey(key string) string {
 	if len(key) <= 4 {
-		return "••••"
+		return "----"
 	}
-	return "••••" + key[len(key)-4:]
+	return "----" + key[len(key)-4:]
 }
 
 func (l *Local) collectorStatus(w http.ResponseWriter, r *http.Request) {
@@ -261,7 +261,7 @@ func (l *Local) processesLive(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// webhookTest fires a signed sample payload at one configured webhook — the
+// webhookTest fires a signed sample payload at one configured webhook - the
 // end-to-end check for the SOAR integration (receiver + secret + URL).
 func (l *Local) webhookTest(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/webhooks/"), "/test")
@@ -338,7 +338,7 @@ func (l *Local) quarantineDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if item.RestoredAt == nil && l.DiscardItem != nil {
-		// destroy the only copy — explicit, audited via the response row
+		// destroy the only copy - explicit, audited via the response row
 		if err := l.DiscardItem(r.Context(), item); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return

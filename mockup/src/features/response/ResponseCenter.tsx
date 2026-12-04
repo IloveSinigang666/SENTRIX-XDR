@@ -209,8 +209,8 @@ export function ResponseCenter() {
                       <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{PROPOSAL_META[p.type]?.label}</td>
                       <td className="px-2.5 py-1.5 font-mono text-[10.5px] text-fg-muted">{epName(p.endpointId)}</td>
                       <td className="px-2.5 py-1.5">{statusPill(p)}</td>
-                      <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{p.decisionBy ?? '—'}</td>
-                      <td className="px-2.5 py-1.5 font-mono text-[10px] text-fg-subtle">{p.decidedTs ? ago(p.decidedTs) : '—'}</td>
+                      <td className="px-2.5 py-1.5 text-[10.5px] text-fg-muted">{p.decisionBy ?? '-'}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-[10px] text-fg-subtle">{p.decidedTs ? ago(p.decidedTs) : '-'}</td>
                     </tr>
                   ))}
                   {history.length === 0 && (
@@ -253,7 +253,7 @@ export function ResponseCenter() {
             <ol className="space-y-2">
               {[
                 'Analyst proposes a response action with a scope note.',
-                'A second responder approves — no self-execution.',
+                'A second responder approves - no self-execution.',
                 'The mock runner advances through fixed steps with realistic delays.',
                 'Audit log and notifications capture every transition.',
               ].map((t, i) => (

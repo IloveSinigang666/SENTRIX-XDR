@@ -144,7 +144,7 @@ export function EndpointDetail() {
         <div className="rounded-xl border border-border bg-panel p-3">
           <div className="text-[10.5px] font-bold uppercase tracking-wider text-fg-subtle">Risk score</div>
           <div className="mt-1.5 flex items-center gap-2"><RiskBar v={endpoint.risk} width="w-20" /></div>
-          <div className="mt-1 text-[10.5px] text-fg-subtle">{endpoint.risk >= 70 ? 'Elevated — active investigation' : endpoint.risk >= 40 ? 'Moderate — monitor' : 'Low baseline risk'}</div>
+          <div className="mt-1 text-[10.5px] text-fg-subtle">{endpoint.risk >= 70 ? 'Elevated - active investigation' : endpoint.risk >= 40 ? 'Moderate - monitor' : 'Low baseline risk'}</div>
         </div>
         <div className="rounded-xl border border-border bg-panel p-3">
           <div className="text-[10.5px] font-bold uppercase tracking-wider text-fg-subtle">Health</div>
@@ -191,7 +191,7 @@ export function EndpointDetail() {
                 { k: 'Telemetry profile', v: endpoint.telemetry },
                 { k: 'Uptime', v: `${endpoint.uptimeH} hours` },
                 { k: 'Last heartbeat', v: `${fmtTime(endpoint.lastHeartbeat)} (${ago(endpoint.lastHeartbeat)})`, mono: true },
-                { k: 'Isolation', v: endpoint.isolated ? 'Isolated — traffic blocked except EDR channel (simulated)' : 'None' },
+                { k: 'Isolation', v: endpoint.isolated ? 'Isolated - traffic blocked except EDR channel (simulated)' : 'None' },
               ]}
             />
           </div>
@@ -388,7 +388,7 @@ export function EndpointDetail() {
             <Button
               variant="primary"
               onClick={() => {
-                proposeResponse('isolate', endpoint.id, `Block all network traffic except the EDR channel on ${endpoint.hostname}. Simulated — no real change is made.`, actor, `Isolate host ${endpoint.hostname}`)
+                proposeResponse('isolate', endpoint.id, `Block all network traffic except the EDR channel on ${endpoint.hostname}. Simulated - no real change is made.`, actor, `Isolate host ${endpoint.hostname}`)
                 setIsolationOpen(false)
               }}
             >
@@ -406,7 +406,7 @@ export function EndpointDetail() {
           <li>· Creates an audit entry and notifies incident responders</li>
         </ul>
         <div className="mt-3 rounded-lg border border-dashed border-warn/50 bg-warn/5 p-2.5 text-[11px] text-fg-muted">
-          Simulation only — no host will actually be isolated.
+          Simulation only - no host will actually be isolated.
         </div>
       </Modal>
 

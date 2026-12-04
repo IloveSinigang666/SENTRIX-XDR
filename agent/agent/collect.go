@@ -97,7 +97,7 @@ func (c Collector) Collect(bookmark uint64) ([]InEvent, uint64, error) {
 	}
 	q, err := wel.Query(c.Channel.Name, xpath, bookmark == 0)
 	if err != nil && len(c.ExcludeIDs) > 0 {
-		// XPath rejected (wevt builds vary) — safety net: fall back to the
+		// XPath rejected (wevt builds vary) - safety net: fall back to the
 		// bookmark-only query. Noisy-but-labeled beats blind.
 		q, err = wel.Query(c.Channel.Name,
 			fmt.Sprintf("*[System[(EventRecordID > %d)]]", bookmark), bookmark == 0)
@@ -186,7 +186,7 @@ func humanLabel(kind string, ev *wel.Event) string {
 		case 4689:
 			return "process exit: " + ev.Field("ProcessName")
 		case 4624, 4625, 4634:
-			// logon / logon failed / logoff — account + logon type
+			// logon / logon failed / logoff - account + logon type
 			return ev.Field("TargetUserName") + " (" + ev.Field("LogonType") + ")"
 		case 4648:
 			// explicit-credential logon: who used which account
@@ -222,7 +222,7 @@ func humanLabel(kind string, ev *wel.Event) string {
 		case 5154:
 			return "wfp permit " + imgBase(ev.Field("Application")) + " (" + ev.Field("RuleName") + ")"
 		case 5156:
-			// Windows Filtering Platform: connection allowed (very chatty —
+			// Windows Filtering Platform: connection allowed (very chatty -
 			// excluded by default, see Collector.ExcludeIDs)
 			return "tcp allow " + imgBase(ev.Field("Application")) + " -> " + ev.Field("DestinationIp") + ":" + ev.Field("DestinationPort")
 		case 5157:
@@ -232,7 +232,7 @@ func humanLabel(kind string, ev *wel.Event) string {
 		case 5379:
 			return "credential read: " + ev.Field("TargetName")
 		default:
-			// never emit an empty " ()" label — generic builder uses the
+			// never emit an empty " ()" label - generic builder uses the
 			// first non-empty EventData values
 			return genericLabel(ev)
 		}
@@ -257,9 +257,9 @@ func genericLabel(ev *wel.Event) string {
 		}
 	}
 	if len(parts) == 0 {
-		return ev.System.Provider.Name + " · event " + itoa(ev.System.EventID.Value)
+		return ev.System.Provider.Name + " - event " + itoa(ev.System.EventID.Value)
 	}
-	return ev.System.Provider.Name + ": " + truncate(strings.Join(parts, " · "), 140)
+	return ev.System.Provider.Name + ": " + truncate(strings.Join(parts, " - "), 140)
 }
 
 func itoa(v uint32) string {
@@ -278,5 +278,5 @@ func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return s[:n] + "..."
 }

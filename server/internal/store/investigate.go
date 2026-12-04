@@ -182,14 +182,14 @@ func (s *Store) CorrelateDetections(ctx context.Context) (created, joined int, e
 			return created, joined, err
 		}
 
-		// Timeline entries use the UI shape ({ts, who, kind, text}) — the
+		// Timeline entries use the UI shape ({ts, who, kind, text}) - the
 		// drawer renders `text` verbatim; structured fields go in detection_ids
 		// / endpoint_ids, not free-text JSON.
 		tl, _ := json.Marshal([]map[string]any{{
 			"ts":   timeNowRFC3339(),
 			"who":  "correlation-engine",
 			"kind": "status",
-			"text": fmt.Sprintf("Incident opened — %d open detections correlated on this endpoint", g.count),
+			"text": fmt.Sprintf("Incident opened - %d open detections correlated on this endpoint", g.count),
 		}})
 		endpoints, _ := json.Marshal([]string{g.endpointID})
 		if _, err := s.Pool.Exec(ctx, `INSERT INTO incidents (title, sev, endpoint_ids, detection_ids, summary, timeline)
@@ -429,7 +429,7 @@ func (s *Store) ProcessGraph(ctx context.Context, endpointID string, limit int) 
 	// Name the imageless placeholder parents from history: short-lived
 	// creators (git hooks, installers, shells) often exit before the next
 	// full snapshot, leaving a PID-only stub in the window. Older events
-	// frequently still know them — best effort, boot-time ancestors that no
+	// frequently still know them - best effort, boot-time ancestors that no
 	// event ever captured stay PID-only (Sysmon closes that gap).
 	s.fillPlaceholderNames(ctx, endpointID, nodes)
 
@@ -447,7 +447,7 @@ func (s *Store) ProcessGraph(ctx context.Context, endpointID string, limit int) 
 func procKey(p map[string]any) string {
 	// Child PID. Field precedence matters: the agent snapshot uses "Pid",
 	// Sysmon EID 1 uses "ProcessId" (decimal), while 4688 identifies the new
-	// process as "NewProcessId" — its "ProcessId" is the CREATING process.
+	// process as "NewProcessId" - its "ProcessId" is the CREATING process.
 	if pid := numStr(p, "Pid", "NewProcessId", "ProcessId", "PID", "pid"); pid != "" && pid != "0" {
 		return "pid:" + pid
 	}
@@ -459,13 +459,13 @@ func procKey(p map[string]any) string {
 
 func parentKey(p map[string]any) string {
 	// Parent PID: agent snapshot "ParentPid", Sysmon "ParentProcessId", and
-	// 4688 "ProcessId" (the creator's PID — matched last on purpose).
+	// 4688 "ProcessId" (the creator's PID - matched last on purpose).
 	if ppid := numStr(p, "ParentPid", "ParentProcessId", "PPID", "ppid", "ProcessId"); ppid != "" && ppid != "0" {
 		return "pid:" + ppid
 	}
 	// Parent image: Sysmon/agent "ParentImage", Windows 11 4688
 	// "ParentProcessName", legacy ECS "Creator_Process_Name", classic 4688
-	// "ProcessName" — all identify the creating process.
+	// "ProcessName" - all identify the creating process.
 	if parent := str(p, "ParentImage", "ParentProcessName", "Creator_Process_Name", "ProcessName", "parent"); parent != "" {
 		return "img:" + strings.ToLower(parent)
 	}
@@ -554,13 +554,13 @@ func (s *Store) fillPlaceholderNames(ctx context.Context, endpointID string, nod
 	// Three bounded arms (one per PID field) instead of one OR: each arm is an
 	// ordered index-only scan over its covering expression index that stops at
 	// its own LIMIT. The OR form materialised every matching row into a bitmap
-	// before the LIMIT applied — one busy creator PID in the placeholder set
+	// before the LIMIT applied - one busy creator PID in the placeholder set
 	// meant thousands of random heap reads and a multi-second graph request.
 	// One correlated index seek per (PID, field) instead of a set-membership
 	// scan: a placeholder PID that names a hot creator (e.g. the service
 	// host) matches tens of thousands of child events, so ANY()-form scans
 	// read every one of them to extract a single name. Each arm below walks
-	// its expression index straight to the newest match for exactly one PID —
+	// its expression index straight to the newest match for exactly one PID -
 	// O(1) per seek, no bitmap, no sort over the matches.
 	rows, err := s.Pool.Query(ctx, `SELECT w.pid, s.ts, s.payload
 		FROM (SELECT unnest($2::text[]) AS pid, unnest($3::text[]) AS hex) w
@@ -581,7 +581,7 @@ func (s *Store) fillPlaceholderNames(ctx context.Context, endpointID string, nod
 			   ORDER BY e.ts DESC LIMIT 1)
 		) s`, endpointID, dec, hexv)
 	if err != nil {
-		return // enrichment is best effort — the graph stays as-is
+		return // enrichment is best effort - the graph stays as-is
 	}
 	defer rows.Close()
 
@@ -823,7 +823,7 @@ func str(m map[string]any, keys ...string) string {
 // numStr renders a JSON number or numeric string as a plain decimal string.
 // Payload PIDs arrive as float64 after unmarshalling into map[string]any.
 // Windows Event Log PIDs are hex strings ("0x55f8"), so they are normalised
-// to decimal here — otherwise 4688/Sysmon keys would never match the decimal
+// to decimal here - otherwise 4688/Sysmon keys would never match the decimal
 // PIDs in the agent's snapshot payloads.
 func numStr(m map[string]any, keys ...string) string {
 	for _, k := range keys {
@@ -849,7 +849,7 @@ func numStr(m map[string]any, keys ...string) string {
 	return ""
 }
 
-// decStr converts "0x…"-style hex values (Windows Event Log PIDs and logon
+// decStr converts "0x..."-style hex values (Windows Event Log PIDs and logon
 // ids) to plain decimal; anything else passes through unchanged.
 func decStr(s string) string {
 	if len(s) > 2 && (s[:2] == "0x" || s[:2] == "0X") {

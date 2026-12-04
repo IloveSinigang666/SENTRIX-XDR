@@ -94,10 +94,10 @@ func (d *Direct) KillProcess(_ context.Context, p Params) error {
 	}
 	image := windows.UTF16ToString(imageBuf[:size])
 	if !strings.EqualFold(image, p.Image) {
-		return fmt.Errorf("pid %d image mismatch: running %q, proposal said %q — re-pick the process from Process Explorer (the PID may have been reused)", pid, image, p.Image)
+		return fmt.Errorf("pid %d image mismatch: running %q, proposal said %q - re-pick the process from Process Explorer (the PID may have been reused)", pid, image, p.Image)
 	}
 
-	// verification: creation time within ±5s of what the UI showed
+	// verification: creation time within +/-5s of what the UI showed
 	if p.CreatedAt != "" {
 		created, err := parseWTime(p.CreatedAt)
 		if err != nil {
@@ -113,7 +113,7 @@ func (d *Direct) KillProcess(_ context.Context, p Params) error {
 			delta = -delta
 		}
 		if delta > 5*time.Second {
-			return fmt.Errorf("pid %d creation time mismatch: process started %s, proposal saw %s — the process was probably restarted; re-pick it from Process Explorer",
+			return fmt.Errorf("pid %d creation time mismatch: process started %s, proposal saw %s - the process was probably restarted; re-pick it from Process Explorer",
 				pid, actual.Format(time.RFC3339Nano), created.Format(time.RFC3339Nano))
 		}
 	}
@@ -370,7 +370,7 @@ func enabledAdminCount() (int, error) {
 	members := unsafe.Slice((*membersInfo3)(unsafe.Pointer(bufPtr)), entriesRead)
 	for _, m := range members {
 		dn := windows.UTF16PtrToString(m.DomainAndName)
-		// "DOMAIN\name" — take the account part for NetUserGetInfo
+		// "DOMAIN\name" - take the account part for NetUserGetInfo
 		user := dn
 		if i := strings.LastIndex(dn, `\`); i >= 0 {
 			user = dn[i+1:]
