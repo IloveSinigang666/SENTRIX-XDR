@@ -79,16 +79,35 @@ if (-not $exe) {
 }
 Write-Host "Using Sysmon binary: $exe"
 
-# 2. install fresh (accepts the Sysinternals EULA) or refresh the live config
+# 2. install fresh (accepts the Sysinternals EULA) or refresh the live config.
+#    The config is copied next to the binaries first: some Sysmon builds
+#    fail-fast (exit 0xC0000409) when handed paths with spaces, and a local
+#    copy keeps re-configuration working even if the app folder moves.
+$localConfig = Join-Path (Split-Path $exe) "sysmon-config.xml"
+Copy-Item $Config $localConfig -Force
+$Config = $localConfig
+
+function Invoke-Sysmon {
+  param([string[]]$Args, [string]$Step)
+  Write-Host "sysmon $($Args -join ' ')"
+  & $exe @Args
+  $code = $LASTEXITCODE
+  if ($code -ne 0) {
+    $hex = "0x{0:X8}" -f ($code -band 0xFFFFFFFF)
+    throw "sysmon $Step exited with $hex ($code). 0xC0000409 on recent Windows builds = fail-fast crash: retry after installing the latest Windows updates, or report the Windows build + Sysmon version."
+  }
+}
+
 $svc = Get-SysmonService
 if ($svc) {
   Write-Host "Sysmon already installed ($($svc.Name)) - updating config..."
-  & $exe -c $Config
+  Invoke-Sysmon -Args @("-c", $Config) -Step "config update"
 } else {
-  Write-Host "Installing Sysmon with $Config ..."
-  & $exe -accepteula -i $Config
+  Write-Host "Installing Sysmon service (no config)..."
+  Invoke-Sysmon -Args @("-accepteula", "-i") -Step "service install"
+  Write-Host "Applying the EDR config..."
+  Invoke-Sysmon -Args @("-c", $Config) -Step "config apply"
 }
-if ($LASTEXITCODE -ne 0) { throw "sysmon exited with $LASTEXITCODE - see messages above" }
 
 # 3. verify the service and the event channel the agent reads
 Start-Sleep -Seconds 2

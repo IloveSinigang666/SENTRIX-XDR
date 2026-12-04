@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -99,6 +100,23 @@ func tail(b []byte, n int) string {
 	return string(b)
 }
 
+// cleanPsError strips PowerShell's error-record furniture (parameter names,
+// CategoryInfo/FullyQualifiedId lines, framing dashes) so the card shows the
+// actual failure text.
+func cleanPsError(s string) string {
+	lines := strings.Split(s, "\n")
+	var keep []string
+	for _, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		if ln == "" || strings.HasPrefix(ln, "+") || strings.Contains(ln, "CategoryInfo") ||
+			strings.Contains(ln, "FullyQualifiedErrorId") || strings.Contains(ln, "OperationStopped") {
+			continue
+		}
+		keep = append(keep, ln)
+	}
+	return strings.Join(keep, " | ")
+}
+
 // Sysmon install runs asynchronously: the Sysinternals download can outlast
 // a pipe request, so the route starts it and the UI polls status.
 var sysmonState = struct {
@@ -142,7 +160,7 @@ func SysmonInstallAsync() error {
 		sysmonState.running = false
 		sysmonState.done = true
 		if err != nil {
-			sysmonState.err = fmt.Sprintf("%v: %s", err, tail(out, 300))
+			sysmonState.err = cleanPsError(tail(out, 400))
 		}
 		sysmonState.mu.Unlock()
 	}()
