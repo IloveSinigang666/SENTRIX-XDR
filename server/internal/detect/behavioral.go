@@ -21,6 +21,13 @@ import (
 	"time"
 )
 
+func truncateStr(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
+}
+
 const behavioralWindow = 30 * time.Minute
 
 // Exclusion is one process-allowlist entry resolved by the store (kind:
@@ -90,15 +97,31 @@ func (m *exclusionMatcher) matchesImage(image, hash string) bool {
 // both the lab (rules.id is a uuid column) and the desktop service (TEXT)
 // can seed and reference them.
 const (
-	BuiltinUnsignedNet  = "00000000-0000-0000-0000-00000000a001"
-	BuiltinUserPathExec = "00000000-0000-0000-0000-00000000a002"
-	BuiltinSuspCmdline  = "00000000-0000-0000-0000-00000000a003"
+	BuiltinUnsignedNet    = "00000000-0000-0000-0000-00000000a001"
+	BuiltinUserPathExec   = "00000000-0000-0000-0000-00000000a002"
+	BuiltinSuspCmdline    = "00000000-0000-0000-0000-00000000a003"
+	BuiltinMasquerade     = "00000000-0000-0000-0000-00000000a004"
+	BuiltinOfficeSpawn    = "00000000-0000-0000-0000-00000000a005"
+	BuiltinLateralPorts   = "00000000-0000-0000-0000-00000000a006"
+	BuiltinPortScan       = "00000000-0000-0000-0000-00000000a007"
+	BuiltinBruteForce     = "00000000-0000-0000-0000-00000000a008"
+	BuiltinServiceUserDir = "00000000-0000-0000-0000-00000000a009"
+	BuiltinDoubleExt      = "00000000-0000-0000-0000-00000000a00a"
+	BuiltinFastCallout    = "00000000-0000-0000-0000-00000000a00b"
 )
 
 var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
-	BuiltinUnsignedNet:  {"critical", "T1071", "Unsigned process made an outbound connection"},
-	BuiltinUserPathExec: {"high", "T1059", "Executable ran from a user-writable path"},
-	BuiltinSuspCmdline:  {"high", "T1059.001", "Suspicious command line detected"},
+	BuiltinUnsignedNet:    {"critical", "T1071", "Unsigned process made an outbound connection"},
+	BuiltinUserPathExec:   {"high", "T1059", "Executable ran from a user-writable path"},
+	BuiltinSuspCmdline:    {"high", "T1059.001", "Suspicious command line detected"},
+	BuiltinMasquerade:     {"critical", "T1036", "Masquerading system process"},
+	BuiltinOfficeSpawn:    {"high", "T1566.001", "Office or browser spawned a script or shell"},
+	BuiltinLateralPorts:   {"high", "T1021", "Lateral movement connection"},
+	BuiltinPortScan:       {"medium", "T1046", "Port scan from this device"},
+	BuiltinBruteForce:     {"high", "T1110", "Logon brute force attempt"},
+	BuiltinServiceUserDir: {"high", "T1543.003", "Service installed from user-writable path"},
+	BuiltinDoubleExt:      {"medium", "T1036.007", "Double-extension executable"},
+	BuiltinFastCallout:    {"high", "T1105", "Dropped executable phoned home immediately"},
 }
 
 // user-writable path fragments (lowercase) - classic dropper locations
@@ -125,7 +148,11 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 		enabled[r.ID] = true
 	}
 	active := false
-	for _, id := range []string{BuiltinUnsignedNet, BuiltinUserPathExec, BuiltinSuspCmdline} {
+	for _, id := range []string{
+		BuiltinUnsignedNet, BuiltinUserPathExec, BuiltinSuspCmdline,
+		BuiltinMasquerade, BuiltinOfficeSpawn, BuiltinLateralPorts,
+		BuiltinPortScan, BuiltinServiceUserDir, BuiltinDoubleExt, BuiltinFastCallout,
+	} {
 		if enabled[id] {
 			active = true
 			break
@@ -136,8 +163,8 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	}
 
 	hits, err := e.st.RecentEventsByTypes(ctx,
-		[]string{"process_create", "net_connect"},
-		time.Now().Add(-behavioralWindow), 600)
+		[]string{"process_create", "net_connect", "logon_failed", "service_installed"},
+		time.Now().Add(-behavioralWindow), 1200)
 	if err != nil {
 		return err
 	}
@@ -149,7 +176,7 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	}
 	excl := buildExclusionMatcher(exs)
 
-	var procs, conns []EventHit
+	var procs, conns, failedLogons, serviceInstalls []EventHit
 	for _, h := range hits {
 		if h.EndpointID == "" || len(h.Payload) == 0 {
 			continue
@@ -160,6 +187,20 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 		// partition by type using the payload marker we can trust from the row
 		// order: the store returns mixed types, so re-detect via a cheap scan
 		procsOrConns(&procs, &conns, h)
+	}
+
+	// typed events that don't fit the proc/conn payload shapes
+	for _, h := range hits {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		switch {
+		case strField(m, "TargetUserName") != "" && (strField(m, "eventId") == "4625" || strField(m, "EventID") == "4625"):
+			failedLogons = append(failedLogons, h)
+		case strField(m, "Image") == "" && (strField(m, "ServiceName") != "" || strField(m, "ServiceFile") != ""):
+			serviceInstalls = append(serviceInstalls, h)
+		}
 	}
 
 	for _, r := range rules {
@@ -177,6 +218,38 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			}
 		case BuiltinSuspCmdline:
 			if err := e.detCmdline(ctx, procs, excl); err != nil {
+				return err
+			}
+		case BuiltinMasquerade:
+			if err := e.detMasquerade(ctx, procs, excl); err != nil {
+				return err
+			}
+		case BuiltinOfficeSpawn:
+			if err := e.detOfficeSpawn(ctx, procs, excl); err != nil {
+				return err
+			}
+		case BuiltinLateralPorts:
+			if err := e.detLateral(ctx, procs, conns, excl); err != nil {
+				return err
+			}
+		case BuiltinPortScan:
+			if err := e.detPortScan(ctx, conns, excl); err != nil {
+				return err
+			}
+		case BuiltinBruteForce:
+			if err := e.detBruteForce(ctx, failedLogons); err != nil {
+				return err
+			}
+		case BuiltinServiceUserDir:
+			if err := e.detServiceUserDir(ctx, serviceInstalls, excl); err != nil {
+				return err
+			}
+		case BuiltinDoubleExt:
+			if err := e.detDoubleExt(ctx, procs, excl); err != nil {
+				return err
+			}
+		case BuiltinFastCallout:
+			if err := e.detFastCallout(ctx, procs, conns, excl); err != nil {
 				return err
 			}
 		}
@@ -493,11 +566,649 @@ func inUserWritablePath(path string) bool {
 
 func strPtr(s string) *string { return &s }
 
-func truncateStr(s string, n int) string {
-	if len(s) <= n {
-		return s
+/* ---- expansion detectors (D4–D11) ---- */
+
+// critical system process names: legit ones live ONLY in System32
+var systemProcessNames = map[string]bool{
+	"svchost.exe": true, "csrss.exe": true, "lsass.exe": true, "services.exe": true,
+	"winlogon.exe": true, "smss.exe": true, "wininit.exe": true, "taskhostw.exe": true,
+}
+
+// parent images that should never spawn script/shell children
+var officeParents = []string{"winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe"}
+var browserParents = []string{"chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe"}
+var scriptChildren = []string{"cmd.exe", "powershell.exe", "wscript.exe", "cscript.exe", "mshta.exe"}
+
+func baseNameOf(path string) string { return baseName(path) }
+
+func isOneOf(image string, names []string) bool {
+	b := strings.ToLower(baseName(image))
+	for _, n := range names {
+		if b == n {
+			return true
+		}
 	}
-	return s[:n] + "..."
+	return false
+}
+
+// detMasquerade: critical system process name running outside System32.
+func (e *Engine) detMasquerade(ctx context.Context, procs []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinMasquerade]
+	fired := map[string]bool{}
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		if image == "" {
+			continue
+		}
+		if !systemProcessNames[strings.ToLower(baseName(image))] {
+			continue // not a system process name
+		}
+		lo := strings.ToLower(image)
+		if strings.Contains(lo, `\system32\`) || strings.Contains(lo, `\syswow64\`) {
+			continue // legitimate location
+		}
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
+		if fired[p.EndpointID] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinMasquerade, p.EndpointID, image)
+		if err != nil {
+			return err
+		}
+		if has {
+			fired[p.EndpointID] = true
+			continue
+		}
+		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
+		evidence, _ := json.Marshal(map[string]any{
+			"process":    map[string]any{"pid": pid, "image": image, "user": strField(m, "User", "SubjectUserName")},
+			"observedAt": p.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:      strPtr(BuiltinMasquerade),
+			EndpointID:  p.EndpointID,
+			Subject:     image,
+			Sev:         meta.sev,
+			Confidence:  85,
+			Title:       meta.title,
+			Description: fmt.Sprintf("%s is running from %s instead of System32 - classic masquerading (T1036).", baseName(image), image),
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinMasquerade); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": p.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s (pid %s)", meta.title, image, pid)
+		fired[p.EndpointID] = true
+	}
+	return nil
+}
+
+// detOfficeSpawn: office/browser parent spawned a script or shell child.
+func (e *Engine) detOfficeSpawn(ctx context.Context, procs []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinOfficeSpawn]
+	// pid -> parent image, from snapshot payloads
+	parents := map[string]map[string]string{} // endpointID -> pid -> parent image
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
+		parent := strField(m, "ParentImage", "ParentProcessName", "parent")
+		if pid == "" || parent == "" {
+			continue
+		}
+		if parents[p.EndpointID] == nil {
+			parents[p.EndpointID] = map[string]string{}
+		}
+		if _, seen := parents[p.EndpointID][pid]; !seen {
+			parents[p.EndpointID][pid] = strings.ToLower(baseName(parent))
+		}
+	}
+
+	fired := map[string]bool{}
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
+		if image == "" || pid == "" {
+			continue
+		}
+		if !isOneOf(image, scriptChildren) {
+			continue
+		}
+		parentImage := parents[p.EndpointID][pid]
+		if parentImage == "" || !isOneOf(parentImage, officeParents) && !isOneOf(parentImage, browserParents) {
+			continue
+		}
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
+		if fired[p.EndpointID] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinOfficeSpawn, p.EndpointID, pid)
+		if err != nil {
+			return err
+		}
+		if has {
+			fired[p.EndpointID] = true
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"child":      map[string]any{"pid": pid, "image": image, "commandLine": strField(m, "CommandLine", "Process_Command_Line")},
+			"parent":     parentImage,
+			"observedAt": p.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:      strPtr(BuiltinOfficeSpawn),
+			EndpointID:  p.EndpointID,
+			Subject:     pid,
+			Sev:         meta.sev,
+			Confidence:  75,
+			Title:       meta.title,
+			Description: fmt.Sprintf("%s spawned %s (pid %s) - macro-malware or drive-by launcher pattern.", baseName(parentImage), baseName(image), pid),
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinOfficeSpawn); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": p.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s -> %s (pid %s)", meta.title, baseName(parentImage), baseName(image), pid)
+		fired[p.EndpointID] = true
+	}
+	return nil
+}
+
+// lateral ports: SMB/RDP/SSH/WinRM
+var lateralPorts = map[string]bool{"445": true, "3389": true, "22": true, "5985": true, "5986": true}
+
+// detLateral: unsigned or user-path process connecting to remote-execution ports.
+func (e *Engine) detLateral(ctx context.Context, procs []EventHit, conns []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinLateralPorts]
+	// pid -> image for suspicious processes (unsigned or user-path)
+	suspicious := map[string]map[string]string{} // endpointID -> pid -> image
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		if pid == "" || image == "" {
+			continue
+		}
+		signed, present := boolField(m, "Signed")
+		susp := (present && !signed) || inUserWritablePath(image)
+		if !susp {
+			continue
+		}
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
+		if suspicious[p.EndpointID] == nil {
+			suspicious[p.EndpointID] = map[string]string{}
+		}
+		suspicious[p.EndpointID][pid] = image
+	}
+	if len(suspicious) == 0 {
+		return nil
+	}
+
+	fired := map[string]bool{}
+	for _, c := range conns {
+		var m map[string]any
+		if json.Unmarshal(c.Payload, &m) != nil {
+			continue
+		}
+		pid := pidField(m, "Pid", "ProcessId", "pid")
+		image, ok := suspicious[c.EndpointID][pid]
+		if !ok {
+			continue
+		}
+		port := pidField(m, "DestinationPort", "destPort")
+		if !lateralPorts[port] {
+			continue
+		}
+		dest := strField(m, "DestinationIp", "DestinationAddress", "dest")
+		dedupKey := c.EndpointID + ":" + pid + ":" + port
+		if fired[dedupKey] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinLateralPorts, c.EndpointID, pid+":"+port)
+		if err != nil {
+			return err
+		}
+		if has {
+			fired[dedupKey] = true
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"process":    map[string]any{"pid": pid, "image": image},
+			"connection": map[string]any{"destination": dest, "port": port},
+			"observedAt": c.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:      strPtr(BuiltinLateralPorts),
+			EndpointID:  c.EndpointID,
+			Subject:     pid + ":" + port,
+			Sev:         meta.sev,
+			Confidence:  80,
+			Title:       meta.title,
+			Description: fmt.Sprintf("%s (unsigned/user-path, pid %s) connected to %s:%s - lateral movement or remote-execution behavior.", baseName(image), pid, dest, port),
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinLateralPorts); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": c.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s (pid %s) -> %s:%s", meta.title, baseName(image), pid, dest, port)
+		fired[dedupKey] = true
+	}
+	return nil
+}
+
+// detPortScan: one pid contacting many distinct destinations in 5 minutes.
+func (e *Engine) detPortScan(ctx context.Context, conns []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinPortScan]
+	cutoff := time.Now().Add(-5 * time.Minute)
+	// pid -> {endpoint, distinct dests}
+	type scan struct {
+		endpoint string
+		dests    map[string]bool
+		image    string
+		pid      string
+	}
+	scans := map[string]*scan{} // key: pid
+	for _, c := range conns {
+		var m map[string]any
+		if json.Unmarshal(c.Payload, &m) != nil {
+			continue
+		}
+		pid := pidField(m, "Pid", "ProcessId", "pid")
+		dest := strField(m, "DestinationIp", "DestinationAddress", "dest")
+		if pid == "" || dest == "" {
+			continue
+		}
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		if image == "" {
+			image = "unknown"
+		}
+		if excl != nil && excl.matchesImage(image, "") {
+			continue
+		}
+		if c.TS.Before(cutoff) {
+			continue
+		}
+		s, ok := scans[pid]
+		if !ok {
+			s = &scan{endpoint: c.EndpointID, dests: map[string]bool{}, image: image, pid: pid}
+			scans[pid] = s
+		}
+		s.dests[dest] = true
+	}
+
+	fired := map[string]bool{}
+	for pid, s := range scans {
+		if len(s.dests) < 15 {
+			continue
+		}
+		if fired[s.endpoint] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinPortScan, s.endpoint, pid)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"process":       map[string]any{"pid": s.pid, "image": s.image},
+			"destinations":  len(s.dests),
+			"windowMinutes": 5,
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:      strPtr(BuiltinPortScan),
+			EndpointID:  s.endpoint,
+			Subject:     pid,
+			Sev:         meta.sev,
+			Confidence:  70,
+			Title:       meta.title,
+			Description: fmt.Sprintf("%s (pid %s) contacted %d distinct destinations within 5 minutes - scanning or worm behavior.", baseName(s.image), s.pid, len(s.dests)),
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinPortScan); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": s.endpoint, "sev": meta.sev})
+		log.Printf("detect: %s - %s (pid %s), %d destinations", meta.title, baseName(s.image), s.pid, len(s.dests))
+		fired[s.endpoint] = true
+	}
+	return nil
+}
+
+// detBruteForce: many failed logons for the same target account.
+func (e *Engine) detBruteForce(ctx context.Context, failedLogons []EventHit) error {
+	meta := behavioralRuleMeta[BuiltinBruteForce]
+	cutoff := time.Now().Add(-10 * time.Minute)
+	counts := map[string]int{}      // target user -> fails
+	endpoints := map[string]string{} // user -> endpointID
+	for _, h := range failedLogons {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		target := strField(m, "TargetUserName", "target_user", "account")
+		if target == "" {
+			continue
+		}
+		if h.TS.Before(cutoff) {
+			continue
+		}
+		counts[target]++
+		if _, ok := endpoints[target]; !ok {
+			endpoints[target] = h.EndpointID
+		}
+	}
+
+	fired := map[string]bool{}
+	for target, n := range counts {
+		if n < 10 {
+			continue
+		}
+		if fired[target] {
+			continue
+		}
+		endpointID := endpoints[target]
+		has, err := e.st.HasOpenDetection(ctx, BuiltinBruteForce, endpointID, target)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"targetAccount": target,
+			"failedLogons":  n,
+			"windowMinutes": 10,
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:      strPtr(BuiltinBruteForce),
+			EndpointID:  endpointID,
+			Subject:     target,
+			Sev:         meta.sev,
+			Confidence:  80,
+			Title:       meta.title,
+			Description: fmt.Sprintf("%d failed logons for account %q within 10 minutes - password spraying or brute force.", n, target),
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinBruteForce); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": endpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s (%d failures)", meta.title, target, n)
+		fired[target] = true
+	}
+	return nil
+}
+
+// detServiceUserDir: a service binary registered from a user-writable path.
+func (e *Engine) detServiceUserDir(ctx context.Context, serviceInstalls []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinServiceUserDir]
+	fired := map[string]bool{}
+	for _, h := range serviceInstalls {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		image := strField(m, "Image", "ServiceFile", "ImagePath", "FileName")
+		name := strField(m, "ServiceName", "ServiceFileName")
+		if image == "" {
+			continue
+		}
+		if !inUserWritablePath(image) {
+			continue
+		}
+		if excl != nil && excl.matchesImage(image, "") {
+			continue
+		}
+		dedupKey := h.EndpointID + ":" + image
+		if fired[dedupKey] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinServiceUserDir, h.EndpointID, image)
+		if err != nil {
+			return err
+		}
+		if has {
+			fired[dedupKey] = true
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"service":    map[string]any{"name": name, "image": image},
+			"observedAt": h.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:      strPtr(BuiltinServiceUserDir),
+			EndpointID:  h.EndpointID,
+			Subject:     image,
+			Sev:         meta.sev,
+			Confidence:  80,
+			Title:       meta.title,
+			Description: fmt.Sprintf("Service %q registered a binary from a user-writable path: %s - service-based persistence.", name, image),
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinServiceUserDir); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s", meta.title, image)
+		fired[dedupKey] = true
+	}
+	return nil
+}
+
+// detDoubleExt: executable with a double extension (.jpg.exe etc).
+func (e *Engine) detDoubleExt(ctx context.Context, procs []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinDoubleExt]
+	doubleExtRe := regexp.MustCompile(`\.(jpe?g|png|gif|pdf|docx?|xlsx?|txt|mp3|mp4)\.(exe|scr|bat|cmd|com|pif|vbs|js)$`)
+	fired := map[string]bool{}
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		if image == "" || !doubleExtRe.MatchString(strings.ToLower(image)) {
+			continue
+		}
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
+		if fired[p.EndpointID] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinDoubleExt, p.EndpointID, image)
+		if err != nil {
+			return err
+		}
+		if has {
+			fired[p.EndpointID] = true
+			continue
+		}
+		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
+		evidence, _ := json.Marshal(map[string]any{
+			"process":    map[string]any{"pid": pid, "image": image, "user": strField(m, "User", "SubjectUserName")},
+			"observedAt": p.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:      strPtr(BuiltinDoubleExt),
+			EndpointID:  p.EndpointID,
+			Subject:     image,
+			Sev:         meta.sev,
+			Confidence:  70,
+			Title:       meta.title,
+			Description: fmt.Sprintf("%s disguises itself with a double extension - common social-engineering trick.", image),
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinDoubleExt); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": p.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s (pid %s)", meta.title, image, pid)
+		fired[p.EndpointID] = true
+	}
+	return nil
+}
+
+// detFastCallout: a user-path process (any signature) whose first connection
+// happens within 60s of process start - dropped-payload callout.
+func (e *Engine) detFastCallout(ctx context.Context, procs []EventHit, conns []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinFastCallout]
+	// pid -> start time + image (user-path only)
+	starts := map[string]map[string]struct {
+		start  time.Time
+		image  string
+		firedB bool
+	}{} // endpointID -> pid -> info
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
+		if image == "" || pid == "" || !inUserWritablePath(image) {
+			continue
+		}
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
+		started := strField(m, "Started", "UtcTime", "started")
+		st, err := parseFlexibleTime(started)
+		if err != nil {
+			continue
+		}
+		if starts[p.EndpointID] == nil {
+			starts[p.EndpointID] = map[string]struct {
+				start  time.Time
+				image  string
+				firedB bool
+			}{}
+		}
+		if _, seen := starts[p.EndpointID][pid]; !seen {
+			starts[p.EndpointID][pid] = struct {
+				start  time.Time
+				image  string
+				firedB bool
+			}{st, image, false}
+		}
+	}
+
+	fired := map[string]bool{}
+	for _, c := range conns {
+		var m map[string]any
+		if json.Unmarshal(c.Payload, &m) != nil {
+			continue
+		}
+		pid := pidField(m, "Pid", "ProcessId", "pid")
+		proc, ok := starts[c.EndpointID][pid]
+		if !ok || proc.firedB {
+			continue
+		}
+		// first connection within 60s of start
+		if c.TS.Sub(proc.start) > 60*time.Second || c.TS.Before(proc.start.Add(-5*time.Second)) {
+			continue
+		}
+		dest := strField(m, "DestinationIp", "DestinationAddress", "dest")
+		port := pidField(m, "DestinationPort", "destPort")
+		dedupKey := c.EndpointID + ":" + pid
+		if fired[dedupKey] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinFastCallout, c.EndpointID, pid)
+		if err != nil {
+			return err
+		}
+		if has {
+			fired[dedupKey] = true
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"process":    map[string]any{"pid": pid, "image": proc.image, "started": proc.start.UTC().Format(time.RFC3339)},
+			"connection": map[string]any{"destination": dest, "port": port},
+			"observedAt": c.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:      strPtr(BuiltinFastCallout),
+			EndpointID:  c.EndpointID,
+			Subject:     pid,
+			Sev:         meta.sev,
+			Confidence:  75,
+			Title:       meta.title,
+			Description: fmt.Sprintf("%s (pid %s) called out to %s:%s within 60 seconds of starting - dropped-payload callout behavior.", baseName(proc.image), pid, dest, port),
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinFastCallout); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": c.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s (pid %s) -> %s:%s", meta.title, baseName(proc.image), pid, dest, port)
+		fired[dedupKey] = true
+	}
+	return nil
+}
+
+func parseFlexibleTime(s string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05.000Z", "2006-01-02 15:04:05"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("unrecognized time %q", s)
 }
 
 func baseName(path string) string {
