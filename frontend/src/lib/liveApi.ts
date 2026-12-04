@@ -332,6 +332,11 @@ export const liveApi = {
   rotateCredential: () =>
     call<{ email: string; password: string; note?: string }>('/api/credential/rotate', { method: 'POST' }),
 
+  sysmonStatus: () =>
+    call<{ installed: boolean; scriptAvailable: boolean; installing: boolean; lastError?: string; note?: string }>('/api/sysmon/status'),
+
+  installSysmon: () => call<{ started: boolean }>('/api/sysmon/install', { method: 'POST' }),
+
   exportEventsCsv: () => apiText('/api/export/events.csv?limit=1000', getToken()),
   exportDetectionsCsv: () => apiText('/api/export/detections.csv', getToken()),
 }

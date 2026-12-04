@@ -1,9 +1,9 @@
 ﻿/* Settings on the live API: real identity + user administration, with the
    appearance/preference controls kept local to the browser. */
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Bell, Check, Eye, EyeOff, KeyRound, Link2, Loader2, Moon, Palette, Plus, Save, ShieldCheck,
+  Bell, Check, Download, Eye, EyeOff, KeyRound, Link2, Loader2, Moon, Palette, Plus, Save, ShieldCheck,
   SlidersHorizontal, Sun, Trash2, UserRound, Users, X,
 } from 'lucide-react'
 import { liveApi, type LiveIntelKeyStatus, type LiveUser } from '../../lib/liveApi'
@@ -509,6 +509,59 @@ function ExclusionsCard() {
   )
 }
 
+/* Sysmon telemetry card: the DLL-injection, remote-thread, cross-process,
+   Run-key and canary detectors consume event types only Sysmon produces.
+   One-click install via the bundled script; status polls while installing. */
+function SysmonCard() {
+  const pushToast = useUi((s) => s.pushToast)
+  const qc = useQueryClient()
+  // poll fast while installing, slow otherwise
+  const { data: st } = useQuery({
+    queryKey: ['sysmon-status'],
+    queryFn: liveApi.sysmonStatus,
+    refetchInterval: (q) => {
+      const d = q.state.data as { installing?: boolean } | undefined
+      return d?.installing ? 4000 : 60000
+    },
+  })
+  const [busy, setBusy] = useState(false)
+
+  const install = async () => {
+    setBusy(true)
+    try {
+      await liveApi.installSysmon()
+      pushToast('ok', 'Sysmon install started', 'Downloading the Sysinternals package - status updates below')
+    } catch (e) {
+      pushToast('err', 'Install failed to start', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
+      void qc.invalidateQueries({ queryKey: ['sysmon-status'] })
+    }
+  }
+
+  const ok = st?.installed
+  return (
+    <div className="mt-3 rounded-lg border border-border bg-bg p-3">
+      <div className="flex items-center gap-3">
+        <span className={'flex h-7 w-7 flex-none items-center justify-center rounded-lg ' + (ok ? 'bg-ok/15 text-ok' : 'bg-warn/15 text-warn')}>
+          {st?.installing ? <Loader2 size={14} className="animate-spin" /> : ok ? <ShieldCheck size={14} /> : <Download size={14} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="text-[12px] font-semibold">Sysmon telemetry {ok ? '- active' : '- not installed'}</div>
+          <div className="mt-0.5 text-[10.5px] leading-snug text-fg-subtle">
+            {st?.note ?? 'Checks the Sysmon service and the bundled install script.'}
+          </div>
+        </div>
+        {!ok && st?.scriptAvailable && (
+          <Button size="sm" variant="ghost" disabled={busy || st?.installing} onClick={() => void install()}>
+            {st?.installing ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />} Install
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function DataCard() {
   const pushToast = useUi((s) => s.pushToast)
   const [busy, setBusy] = useState<string | null>(null)
@@ -877,6 +930,7 @@ export function LiveSettings() {
       {tab === 'exclusions' && IS_DESKTOP && <ExclusionsCard />}
 
       {tab === 'data' && IS_DESKTOP && <DataCard />}
+      {tab === 'data' && IS_DESKTOP && <SysmonCard />}
 
       {tab === 'users' && (
         <div className="mt-3 grid grid-cols-12 gap-3">

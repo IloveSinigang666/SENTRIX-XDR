@@ -88,6 +88,16 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/credential/rotate" && r.Method == http.MethodPost:
 		l.credentialRotate(w, r)
 		return
+	case path == "/api/sysmon/status" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, SysmonStatus(r.Context()))
+		return
+	case path == "/api/sysmon/install" && r.Method == http.MethodPost:
+		if err := SysmonInstallAsync(); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"started": true})
+		return
 	case path == "/api/token" && r.Method == http.MethodGet:
 		l.tokenGet(w, r)
 		return

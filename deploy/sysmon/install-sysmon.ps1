@@ -99,13 +99,17 @@ $log = Get-WinEvent -ListLog $Channel -ErrorAction SilentlyContinue
 if (-not $log) { throw "$Channel not available - Sysmon installed but the event channel is missing" }
 Write-Host "$Channel is live ($($log.RecordCount) records so far)."
 
-# 4. the agent probes channels once at startup - bounce it so Sysmon flows
-$agent = Get-CimInstance Win32_Service -Filter "Name='AegisAgent'"
-if ($agent) {
-  Write-Host "Restarting AegisAgent so it picks up the new channel..."
-  Restart-Service AegisAgent
-} else {
-  Write-Host "AegisAgent service not installed - restart your agent (console or service) to start collecting Sysmon."
+# 4. the agent probes channels once at startup - bounce whichever EDR
+#    services are present so Sysmon telemetry flows immediately
+foreach ($svcName in @('aegis-edr', 'AegisAgent')) {
+  $agent = Get-CimInstance Win32_Service -Filter "Name='$svcName'"
+  if ($agent) {
+    Write-Host "Restarting $svcName so it picks up the new channel..."
+    Restart-Service $svcName
+  }
+}
+if (-not (Get-CimInstance Win32_Service -Filter "Name='aegis-edr' OR Name='AegisAgent'")) {
+  Write-Host "No EDR agent service found - restart your agent (console or service) to start collecting Sysmon."
 }
 
 Write-Host ""

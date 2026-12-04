@@ -20,6 +20,24 @@
   DetailPrint "Starting the Kyo EDR service…"
   nsExec::ExecToLog 'net.exe start aegis-edr'
   Pop $0
+
+  ; Sysmon powers the injection/remote-thread/memory-access detectors
+  ; (EID 7/8/10/13). Install it when absent - non-fatal on any failure
+  ; (offline machines, AV interference); the app offers a manual retry.
+  nsExec::ExecToLog 'sc.exe query Sysmon64'
+  Pop $0
+  ${If} $0 != 0
+    DetailPrint "Sysmon not found - installing with the bundled config…"
+    nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\install-sysmon.ps1" -Config "$INSTDIR\resources\sysmon-config.xml"'
+    Pop $0
+    ${If} $0 != 0
+      DetailPrint "Sysmon install returned $0 (the app can install it later from the repair screen)."
+    ${EndIf}
+  ${Else}
+    DetailPrint "Sysmon already installed - refreshing its config…"
+    nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\install-sysmon.ps1" -Config "$INSTDIR\resources\sysmon-config.xml"'
+    Pop $0
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

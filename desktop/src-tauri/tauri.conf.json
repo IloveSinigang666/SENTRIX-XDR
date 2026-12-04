@@ -39,7 +39,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["resources/aegis-service.exe", "resources/aegis-action.exe"],
+    "resources": ["resources/aegis-service.exe", "resources/aegis-action.exe", "resources/install-sysmon.ps1", "resources/sysmon-config.xml"],
     "windows": {
       "nsis": {
         "installMode": "perMachine",
