@@ -1,5 +1,5 @@
 // Package store wraps Postgres access for the Aegis API. Query functions are
-// grouped by aggregate; types mirror the dashboard DTOs (mockup/src/mock/types.ts).
+// grouped by aggregate; types mirror the dashboard DTOs (frontend/src/mock/types.ts).
 package store
 
 import (

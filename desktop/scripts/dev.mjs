@@ -27,7 +27,7 @@ execFileSync('go', ['build', '-o', join(service, 'bin', 'aegis-action.exe'), './
 const svc = spawn(exe, ['-console', '-db', devDb], { stdio: 'inherit' })
 
 const vite = spawn('npm', ['run', 'dev', '--', '--port', '5173', '--strictPort'], {
-  cwd: join(repo, 'mockup'),
+  cwd: join(repo, 'frontend'),
   stdio: 'inherit',
   shell: process.platform === 'win32',
   env: { ...process.env, VITE_DESKTOP: '1' },

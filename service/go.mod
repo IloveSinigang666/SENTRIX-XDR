@@ -10,7 +10,7 @@ require (
 	modernc.org/sqlite v1.64.0
 )
 
-replace aegis => ../server
+replace aegis => ../backend
 
 replace aegis/agent => ../agent
 

@@ -7,13 +7,13 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '..', '..')
-const mockup = join(repo, 'mockup')
+const frontend = join(repo, 'frontend')
 const service = join(repo, 'service')
 const resources = resolve(here, '..', 'src-tauri', 'resources')
 
 console.log('[desktop] building web bundle (desktop mode)')
 execSync('npm run build', {
-  cwd: mockup,
+  cwd: frontend,
   stdio: 'inherit',
   env: { ...process.env, VITE_DESKTOP: '1' },
 })

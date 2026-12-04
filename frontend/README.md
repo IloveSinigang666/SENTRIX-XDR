@@ -93,7 +93,7 @@ A guided tour of the interactions that are actually wired up:
 ## Architecture
 
 ```
-mockup/
+frontend/
 ├── src/
 │   ├── mock/          # seeded synthetic data + generators, shaped like API DTOs
 │   │   ├── types.ts   # all DTO interfaces (Endpoint, Detection, Incident, …)

@@ -27,7 +27,7 @@ first response action triggers one UAC prompt for the elevated helper).
 | `service/cmd/aegis-service` | local control plane: SQLite (WAL) store, full dashboard API over the named pipe, telemetry collector (shared agent loop), detection engine (10 s + run-on-ingest), real response actions, 14 d / 2 GiB retention |
 | `service/cmd/aegis-action` | elevated helper (UAC): firewall isolation, process kill, AES-GCM quarantine vault, account disable — spawned only when the service itself is unelevated |
 | `desktop/src-tauri` | frameless Tauri shell; every API call is one length-prefixed JSON frame on the pipe |
-| `mockup/` | the React dashboard (same codebase serves the lab web build) |
+| `frontend/` | the React dashboard (same codebase serves the lab web build) |
 
 Telemetry: Sysmon (primary) + Security/System/Application channels + live
 process-table and TCP snapshots; bookmarks survive restarts. Detections:
@@ -44,7 +44,7 @@ vault), disable local account (RID 500/501 + last-admin guards).
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0 — Design mockup | Interactive mockup of all 13 dashboard pages — visual design + UX validation before real code | ✅ **Done** (`mockup/` — 13 pages, strict TS build, zero-console-error Playwright suite, 7 screenshots) |
+| 0 — Design mockup | Interactive mockup of all 13 dashboard pages — visual design + UX validation before real code | ✅ **Done** (`frontend/` — 13 pages, strict TS build, zero-console-error Playwright suite, 7 screenshots) |
 | 1 — Foundation | Repo scaffolding, Docker Compose (Postgres 15), DB schema + migrations, Go API (auth, RBAC, JWT), enrollment API, dashboard shell, Overview + Endpoints backed by real DB, `tools/eventgen` synthetic data | ✅ **Done** |
 | 2 — Endpoint Monitoring | Windows agent (heartbeats, host metrics, real Windows Event Log collection via wevtapi: Sysmon/Security/System/Application), ingest pipeline, Event Explorer + endpoint detail live | ✅ **Done** (`agent/`) |
 | 3 — Detection | Rule engine (event match + volume thresholds), Sigma-lite import, IOC matching, risk scoring, live Detection Center + Rules pages | ✅ **Done** |
@@ -58,8 +58,8 @@ vault), disable local account (RID 500/501 + last-admin guards).
 
 ```
 EDR/
-├── mockup/              # React 19 + Vite dashboard (13 pages, mock demo mode + live-API mode)
-├── server/              # Go control-plane API (lab: Postgres + chi router over TCP)
+├── frontend/            # React 19 + Vite dashboard (13 pages, mock demo mode + live-API mode)
+├── backend/             # Go control-plane API (lab: Postgres + chi router over TCP)
 │   ├── cmd/aegis-api/   #   entrypoint (migrate + seed + detection engine + serve)
 │   └── internal/        #   api, store (pgx), migrate, detect (engine + sigma), respond, intel, config
 ├── service/             # Desktop control plane (SQLite + named pipe, no TCP)
@@ -90,7 +90,7 @@ cd server; go build -o bin\aegis-api.exe ./cmd/aegis-api; .\bin\aegis-api.exe; c
 cd tools\eventgen; go run . -hosts 5 -interval 3s; cd ..
 
 # 4. Dashboard
-cd mockup; npm run dev        # login → tick "Connect to live API" → t.reyes@corp.local / aegis-demo
+cd frontend; npm run dev      # login → tick "Connect to live API" → t.reyes@corp.local / aegis-demo
 ```
 
 ### Optional: Sysmon telemetry (recommended)
@@ -145,7 +145,7 @@ Configuration via env: `AEGIS_PORT` (8081), `AEGIS_DATABASE_URL`, `AEGIS_JWT_SEC
 ### Verification
 
 ```powershell
-cd mockup
+cd frontend
 npx playwright test          # 3 suites: dashboard smoke (13 pages), screenshots, live-API round-trip
 ```
 
@@ -154,4 +154,4 @@ The live-API suite logs in through the real JWT flow and exercises Overview, End
 ## Notes
 
 - Port 8081 is used for the API because the SOAR project's backend occupies 8080; vite dev falls back to 5174 when SOAR's dev server holds 5173 (both origins are CORS-allowed).
-- The mockup keeps its full mock-data demo mode: sign in without the live-API checkbox for the 13-page interactive tour (see `mockup/README.md`).
+- The frontend keeps its full mock-data demo mode: sign in without the live-API checkbox for the 13-page interactive tour (see `frontend/README.md`).
