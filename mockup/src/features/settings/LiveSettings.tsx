@@ -1,4 +1,4 @@
-/* Settings on the live API: real identity + user administration, with the
+﻿/* Settings on the live API: real identity + user administration, with the
    appearance/preference controls kept local to the browser. */
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -7,6 +7,7 @@ import {
   SlidersHorizontal, Sun, Trash2, UserRound, Users, X,
 } from 'lucide-react'
 import { liveApi, type LiveIntelKeyStatus, type LiveUser } from '../../lib/liveApi'
+import { RefreshCw } from 'lucide-react'
 import { useUi, currentDataMode } from '../../stores/ui'
 import { can, roleLabel } from '../../lib/rbac'
 import { ago } from '../../lib/time'
@@ -68,7 +69,7 @@ function IntelKeysCard() {
     patch(kind, { busy: true })
     try {
       await liveApi.saveIntelKey(kind, key)
-      pushToast('ok', 'Key saved', 'DPAPI-encrypted on this device · effective immediately')
+      pushToast('ok', 'Key saved', 'DPAPI-encrypted on this device Â· effective immediately')
       setRows((r) => ({ ...r, [kind]: { ...rowFor(kind), draft: '', busy: false, result: undefined } }))
       await refetch()
     } catch (e) {
@@ -114,7 +115,7 @@ function IntelKeysCard() {
           enrichment lookups. Free tiers cover all four providers.
         </p>
 
-        {isLoading && <div className="mt-3 text-[11.5px] text-fg-subtle">Reading key status…</div>}
+        {isLoading && <div className="mt-3 text-[11.5px] text-fg-subtle">Reading key statusâ€¦</div>}
 
         <div className="mt-3 space-y-2.5">
           {items.map((st) => {
@@ -129,7 +130,7 @@ function IntelKeysCard() {
                       {st.source === 'dashboard' ? 'stored on device' : 'from environment'}
                     </GenericPill>
                   ) : (
-                    <GenericPill className="pill-fp">not configured · SIM fallback</GenericPill>
+                    <GenericPill className="pill-fp">not configured Â· SIM fallback</GenericPill>
                   )}
                   {st.keyed && st.preview && <Mono className="ml-auto text-[10px] text-fg-subtle">{st.preview}</Mono>}
                 </div>
@@ -139,7 +140,7 @@ function IntelKeysCard() {
                     <input
                       type={row.show ? 'text' : 'password'}
                       className={inputCls + ' pr-9'}
-                      placeholder={st.keyed ? 'Paste to replace…' : `Paste ${st.provider} API key…`}
+                      placeholder={st.keyed ? 'Paste to replaceâ€¦' : `Paste ${st.provider} API keyâ€¦`}
                       value={row.draft}
                       onChange={(e) => patch(st.kind, { draft: e.target.value })}
                       autoComplete="off"
@@ -169,7 +170,7 @@ function IntelKeysCard() {
                 {row.result && (
                   <div className={cn('mt-2 rounded-md px-2 py-1 text-[10.5px] font-medium',
                     row.result.ok ? 'bg-ok/10 text-ok' : 'bg-err/10 text-err')}>
-                    {row.result.ok ? '✓ ' : '✗ '}{row.result.msg}
+                    {row.result.ok ? 'âœ“ ' : 'âœ— '}{row.result.msg}
                   </div>
                 )}
               </div>
@@ -193,10 +194,58 @@ function IntelKeysCard() {
           ))}
         </ol>
         <div className="mt-3 rounded-lg border border-dashed border-warn/50 bg-warn/5 p-2.5 text-[10px] leading-snug text-fg-muted">
-          Free tiers: AbuseIPDB 1,000 checks/day · VirusTotal 4/min, 500/day · OTX and ThreatFox free.
+          Free tiers: AbuseIPDB 1,000 checks/day Â· VirusTotal 4/min, 500/day Â· OTX and ThreatFox free.
           Dashboard keys override environment variables; clearing a key falls back to env (if set) or SIM.
         </div>
       </div>
+    </div>
+  )
+}
+
+/* EDR API credential card: the machine's own login for SOAR's connector.
+   Auto-generated on first view, DPAPI-encrypted at rest, regenerable. */
+function CredentialCard() {
+  const pushToast = useUi((s) => s.pushToast)
+  const { data: cred, refetch } = useQuery({
+    queryKey: ['edr-credential'],
+    queryFn: liveApi.credential,
+    retry: 1,
+    staleTime: 5 * 60_000,
+  })
+  const [show, setShow] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const rotate = async () => {
+    setBusy(true)
+    try {
+      await liveApi.rotateCredential()
+      pushToast('ok', 'Credential regenerated', 'The old password is invalid - paste the new one into SOAR')
+      await refetch()
+    } catch (e) {
+      pushToast('err', 'Regenerate failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-border bg-bg p-3">
+      <div className="flex items-center gap-2">
+        <Mono className="text-[10px] text-fg-subtle w-14">email</Mono>
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg">{cred?.email ?? '...'}</span>
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        <Mono className="text-[10px] text-fg-subtle w-14">password</Mono>
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg">
+          {show ? cred?.password ?? '...' : 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢'}
+        </span>
+        <button onClick={() => setShow((v) => !v)} className="flex-none text-fg-subtle hover:text-fg" aria-label="Toggle password visibility">
+          {show ? <EyeOff size={12} /> : <Eye size={12} />}
+        </button>
+      </div>
+      <Button size="sm" variant="ghost" className="mt-1.5" disabled={busy} onClick={() => void rotate()}>
+        {busy ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Regenerate
+      </Button>
     </div>
   )
 }
@@ -248,7 +297,7 @@ function WebhooksCard() {
   }
 
   const test = async (id: string) => {
-    setTesting(id); setResults((r) => ({ ...r, [id]: { ok: false, msg: 'sending…' } }))
+    setTesting(id); setResults((r) => ({ ...r, [id]: { ok: false, msg: 'sendingâ€¦' } }))
     try {
       const out = await liveApi.testWebhook(id)
       setResults((r) => ({
@@ -282,8 +331,8 @@ function WebhooksCard() {
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-fg-subtle">
                 <span>fires: {w.fireCount}</span>
-                {w.lastCode != null && <span>· last HTTP {w.lastCode}</span>}
-                {w.lastFire && <span>· {ago(new Date(w.lastFire).getTime())}</span>}
+                {w.lastCode != null && <span>Â· last HTTP {w.lastCode}</span>}
+                {w.lastFire && <span>Â· {ago(new Date(w.lastFire).getTime())}</span>}
                 <span className="ml-auto flex flex-none gap-1">
                   <Button size="sm" variant="ghost" disabled={testing === w.id} onClick={() => void test(w.id)}>
                     {testing === w.id ? <Loader2 size={12} className="animate-spin" /> : <Link2 size={12} />} Test
@@ -296,7 +345,7 @@ function WebhooksCard() {
               {results[w.id] && (
                 <div className={cn('mt-2 rounded-md px-2 py-1 text-[10.5px] font-medium',
                   results[w.id].ok ? 'bg-ok/10 text-ok' : 'bg-err/10 text-err')}>
-                  {results[w.id].ok ? '✓ ' : '✗ '}{results[w.id].msg}
+                  {results[w.id].ok ? 'âœ“ ' : 'âœ— '}{results[w.id].msg}
                 </div>
               )}
             </div>
@@ -324,108 +373,24 @@ function WebhooksCard() {
       </div>
 
       <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-5">
-        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><ShieldCheck size={13} /> Wire it to SOAR</div>
-        <ol className="mt-2 space-y-2">
-          {[
-            'In SOAR: Integrations → webhook sources → create a source named aegis-edr.',
-            'Copy the HMAC secret it shows once.',
-            'Paste the secret + the ingest URL here (http://<soar-host>:8080/api/v1/ingest/webhook/aegis-edr).',
-            'Press Test - a signed sample event lands in SOAR as an alert.',
-            'From now on every high/critical detection streams to SOAR, and your EDR Containment playbook can auto-trigger.',
-          ].map((t, i) => (
-            <li key={i} className="flex items-start gap-2 text-[11px] leading-snug text-fg-muted">
-              <span className="mt-px flex h-4 w-4 flex-none items-center justify-center rounded-full bg-panel-2 font-mono text-[9px] text-fg-subtle">{i + 1}</span>{t}
-            </li>
-          ))}
-        </ol>
-        <div className="mt-3 rounded-lg border border-dashed border-border p-2.5 text-[10px] leading-snug text-fg-subtle">
-          Deliveries are signed with HMAC-SHA256 over the raw body. SOAR verifies the
-          signature (X-Aegis-Signature), normalizes the payload (sev / mitre / hostname)
-          into an alert, and fan-out starts matching playbooks automatically.
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/* Data management: reset testing state without losing the device identity,
-   rules, settings or the audit history (the reset itself is audit-logged). */
-function DataCard() {
-  const pushToast = useUi((s) => s.pushToast)
-  const [busy, setBusy] = useState<string | null>(null)
-
-  const clearEvents = async () => {
-    setBusy('events')
-    try {
-      const out = await liveApi.purgeEvents({})
-      pushToast('ok', 'Events cleared', `${out.deleted.toLocaleString()} event rows deleted (audit-logged)`)
-    } catch (e) {
-      pushToast('err', 'Clear failed', e instanceof Error ? e.message : 'unknown error')
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const clearFindings = async () => {
-    setBusy('findings')
-    try {
-      const out = await liveApi.purgeFindings()
-      pushToast('ok', 'Detections & incidents cleared', `${out.cleared.detections} detections, ${out.cleared.incidents} incidents (audit-logged)`)
-    } catch (e) {
-      pushToast('err', 'Clear failed', e instanceof Error ? e.message : 'unknown error')
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  return (
-    <div className="mt-3 grid grid-cols-12 gap-3">
-      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-7">
-        <div className="text-[12.5px] font-bold">Data management</div>
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><KeyRound size={13} /> EDR API credential</div>
         <p className="mt-0.5 text-[11px] text-fg-subtle">
-          Reset testing state without losing the device identity, rules, TI keys
-          or this device's enrollment.
+          For SOAR's aegis-edr connector: paste this email + password into the
+          integration's credential vault (email:password format).
         </p>
-        <div className="mt-3 space-y-2.5">
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-bg p-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-[12px] font-semibold">Clear events</div>
-              <div className="mt-0.5 text-[10.5px] text-fg-subtle">Deletes all collected telemetry rows. The process graph and Event Explorer start empty.</div>
-            </div>
-            <Button size="sm" variant="ghost" disabled={busy === 'events'} onClick={() => void clearEvents()}>
-              {busy === 'events' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear
-            </Button>
-          </div>
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-bg p-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-[12px] font-semibold">Clear detections &amp; incidents</div>
-              <div className="mt-0.5 text-[10.5px] text-fg-subtle">
-                Deletes all detections and incidents. Behavioral detectors will re-fire on the next tick if the triggering activity is still in the 30-minute window.
-              </div>
-            </div>
-            <Button size="sm" variant="ghost" className="!text-err hover:!bg-err/10" disabled={busy === 'findings'} onClick={() => void clearFindings()}>
-              {busy === 'findings' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear
-            </Button>
-          </div>
+        <div className="mt-2.5">
+          <CredentialCard />
         </div>
-      </div>
-
-      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-5">
-        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><ShieldCheck size={13} /> What is always kept</div>
-        <ul className="mt-2 space-y-1.5 text-[11px] text-fg-muted">
-          <li>• Device identity, enrollment and settings (incl. TI keys, webhooks)</li>
-          <li>• Detection rules and their enabled state</li>
-          <li>• The quarantine vault and its ledger</li>
-          <li>• The audit ledger - every clear action above is recorded in it</li>
-        </ul>
+        <div className="mt-3 rounded-lg border border-dashed border-border p-2.5 text-[10px] leading-snug text-fg-subtle">
+          This is the machine's own API credential - DPAPI-encrypted at rest,
+          regenerable at any time (the old one becomes invalid). It only works
+          against this device's API.
+        </div>
       </div>
     </div>
   )
 }
 
-/* Process exclusions: known-benign tools the behavioral detectors skip.
-   Exclusions suppress FUTURE detections only - existing ones are cleared
-   from the Data tab. */
 function ExclusionsCard() {
   const pushToast = useUi((s) => s.pushToast)
   const { data, isLoading, refetch } = useQuery({
@@ -544,6 +509,79 @@ function ExclusionsCard() {
   )
 }
 
+function DataCard() {
+  const pushToast = useUi((s) => s.pushToast)
+  const [busy, setBusy] = useState<string | null>(null)
+
+  const clearEvents = async () => {
+    setBusy('events')
+    try {
+      const out = await liveApi.purgeEvents({})
+      pushToast('ok', 'Events cleared', `${out.deleted.toLocaleString()} event rows deleted (audit-logged)`)
+    } catch (e) {
+      pushToast('err', 'Clear failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const clearFindings = async () => {
+    setBusy('findings')
+    try {
+      const out = await liveApi.purgeFindings()
+      pushToast('ok', 'Detections & incidents cleared', `${out.cleared.detections} detections, ${out.cleared.incidents} incidents (audit-logged)`)
+    } catch (e) {
+      pushToast('err', 'Clear failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="mt-3 grid grid-cols-12 gap-3">
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-7">
+        <div className="text-[12.5px] font-bold">Data management</div>
+        <p className="mt-0.5 text-[11px] text-fg-subtle">
+          Reset testing state without losing the device identity, rules, TI keys
+          or this device's enrollment.
+        </p>
+        <div className="mt-3 space-y-2.5">
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-bg p-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-semibold">Clear events</div>
+              <div className="mt-0.5 text-[10.5px] text-fg-subtle">Deletes all collected telemetry rows. The process graph and Event Explorer start empty.</div>
+            </div>
+            <Button size="sm" variant="ghost" disabled={busy === 'events'} onClick={() => void clearEvents()}>
+              {busy === 'events' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear
+            </Button>
+          </div>
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-bg p-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-semibold">Clear detections &amp; incidents</div>
+              <div className="mt-0.5 text-[10.5px] text-fg-subtle">
+                Deletes all detections and incidents. Behavioral detectors will re-fire on the next tick if the triggering activity is still in the 30-minute window.
+              </div>
+            </div>
+            <Button size="sm" variant="ghost" className="!text-err hover:!bg-err/10" disabled={busy === 'findings'} onClick={() => void clearFindings()}>
+              {busy === 'findings' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-5">
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><ShieldCheck size={13} /> What is always kept</div>
+        <ul className="mt-2 space-y-1.5 text-[11px] text-fg-muted">
+          <li>• Device identity, enrollment and settings (incl. TI keys, webhooks)</li>
+          <li>• Detection rules and their enabled state</li>
+          <li>• The quarantine vault and its ledger</li>
+          <li>• The audit ledger — every clear action above is recorded in it</li>
+        </ul>
+      </div>
+    </div>
+  )
+}
+
 function loadPrefs(): NotifPrefs {
   try {
     const raw = localStorage.getItem('aegis-live-notifications')
@@ -602,7 +640,7 @@ export function LiveSettings() {
     setBusy(true)
     try {
       await liveApi.createUser(uName.trim(), uEmail.trim(), uRole)
-      pushToast('ok', 'User created', `${uName.trim()} · ${uRole}`)
+      pushToast('ok', 'User created', `${uName.trim()} Â· ${uRole}`)
       setAddOpen(false)
       setUName('')
       setUEmail('')
@@ -618,7 +656,7 @@ export function LiveSettings() {
   const patchUser = async (u: LiveUser, patch: { role?: LiveUser['role']; status?: 'active' | 'disabled' }) => {
     try {
       await liveApi.updateUser(u.id, patch)
-      pushToast('ok', 'User updated', `${u.email} · ${patch.role ?? patch.status ?? 'saved'}`)
+      pushToast('ok', 'User updated', `${u.email} Â· ${patch.role ?? patch.status ?? 'saved'}`)
       await refetch()
     } catch (e) {
       pushToast('err', 'Update failed', e instanceof Error ? e.message : 'unknown error')
@@ -629,11 +667,11 @@ export function LiveSettings() {
     <div>
       <PageHead
         title="Settings"
-        sub={`Signed in as ${session?.name ?? '-'} · ${session ? roleLabel(session.role) : 'signed out'} · live API identity`}
+        sub={`Signed in as ${session?.name ?? '-'} Â· ${session ? roleLabel(session.role) : 'signed out'} Â· live API identity`}
       />
 
       <div className="mb-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
-        <StatCard label="Workspace" value="BLUE lab" sub="tenant · Postgres-backed" icon={<ShieldCheck size={13} />} />
+        <StatCard label="Workspace" value="BLUE lab" sub="tenant Â· Postgres-backed" icon={<ShieldCheck size={13} />} />
         <StatCard label="Users" value={isAdmin ? users.length : '-'} sub={isAdmin ? `${users.filter((u) => u.status === 'active').length} active` : 'admin-only'} icon={<Users size={13} />} />
         <StatCard label="Your role" value={session?.role ?? '-'} sub={session ? roleLabel(session.role) : ''} icon={<UserRound size={13} />} valueClass="capitalize" />
         <StatCard label="Theme" value={theme} sub="persisted to localStorage" icon={<Palette size={13} />} valueClass="capitalize" />
@@ -656,7 +694,7 @@ export function LiveSettings() {
                   { k: 'Email', v: session?.email ?? '-', mono: true },
                   { k: 'Role', v: session ? roleLabel(session.role) : '-' },
                   { k: 'User ID', v: session?.id ?? '-', mono: true },
-                  { k: 'Session', v: 'JWT issued by the Go API · role enforced server-side' },
+                  { k: 'Session', v: 'JWT issued by the Go API Â· role enforced server-side' },
                 ]}
               />
             </div>
@@ -729,8 +767,8 @@ export function LiveSettings() {
             <div className="mt-0.5 text-[11px] text-fg-subtle">Persisted in localStorage and applied on load.</div>
             <div className="mt-3 grid grid-cols-2 gap-2">
               {([
-                { id: 'dark' as const, label: 'Dark', icon: <Moon size={14} />, desc: '#0F1117 base · indigo accent' },
-                { id: 'light' as const, label: 'Light', icon: <Sun size={14} />, desc: '#F8FAFC base · indigo accent' },
+                { id: 'dark' as const, label: 'Dark', icon: <Moon size={14} />, desc: '#0F1117 base Â· indigo accent' },
+                { id: 'light' as const, label: 'Light', icon: <Sun size={14} />, desc: '#F8FAFC base Â· indigo accent' },
               ]).map((t) => (
                 <button
                   key={t.id}
@@ -821,7 +859,7 @@ export function LiveSettings() {
             <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><SlidersHorizontal size={13} /> Live engine behavior</div>
             <div className="mt-2 space-y-1.5 text-[11px] text-fg-muted">
               <div className="flex justify-between border-b border-border/60 py-1"><span>Detection evaluation</span><Mono>every 20s</Mono></div>
-              <div className="flex justify-between border-b border-border/60 py-1"><span>Incident correlation</span><Mono>≥2 open detections</Mono></div>
+              <div className="flex justify-between border-b border-border/60 py-1"><span>Incident correlation</span><Mono>â‰¥2 open detections</Mono></div>
               <div className="flex justify-between border-b border-border/60 py-1"><span>Agent heartbeat</span><Mono>every 15s</Mono></div>
               <div className="flex justify-between py-1"><span>Stale threshold</span><Mono>90s</Mono></div>
             </div>
@@ -848,7 +886,7 @@ export function LiveSettings() {
               {!isAdmin && <span className="text-[10px] text-warn">admin-only management</span>}
               <Button size="sm" variant="primary" disabled={!isAdmin} onClick={() => setAddOpen(true)}><Plus size={11} /> Add user</Button>
             </div>
-            {isLoading && <div className="p-6 text-center text-[11.5px] text-fg-subtle">Loading users…</div>}
+            {isLoading && <div className="p-6 text-center text-[11.5px] text-fg-subtle">Loading usersâ€¦</div>}
             {isError && <div className="p-4 text-[11.5px] text-fg-muted">Live API unreachable: {error instanceof Error ? error.message : 'unknown error'}.</div>}
             {!isAdmin && <div className="p-4 text-[11.5px] text-fg-subtle">Sign in as an administrator to list and manage users.</div>}
             {isAdmin && !isLoading && !isError && (
@@ -866,7 +904,7 @@ export function LiveSettings() {
                       <tr key={u.id} className="border-b border-border/60 last:border-0">
                         <td className="px-2.5 py-2">
                           <div className="text-[11.5px] font-semibold">{u.name}</div>
-                          <Mono className="text-[9.5px] text-fg-subtle">{u.id.slice(0, 8)}…</Mono>
+                          <Mono className="text-[9.5px] text-fg-subtle">{u.id.slice(0, 8)}â€¦</Mono>
                         </td>
                         <td className="px-2.5 py-2"><Mono className="text-[10px] text-fg-muted">{u.email}</Mono></td>
                         <td className="px-2.5 py-2">
@@ -923,7 +961,7 @@ export function LiveSettings() {
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setAddOpen(false)}>Cancel</Button>
             <Button variant="primary" disabled={busy || !uName.trim() || !uEmail.includes('@')} onClick={() => void createUser()}>
-              {busy ? 'Creating…' : 'Create user'}
+              {busy ? 'Creatingâ€¦' : 'Create user'}
             </Button>
           </div>
         }

@@ -198,6 +198,8 @@ func runCore(ctx context.Context, opts coreOptions) error {
 	// over environment variables.
 	intel.SetKeyResolver(local.ResolveIntelKey)
 
+	local.SetCredentialUser(endpoint.ID, user.Email)
+
 	srv, err := pipe.Listen(opts.pipeName, bridge.HTTP(local, bearer))
 	if err != nil {
 		return fmt.Errorf("pipe listen: %w", err)

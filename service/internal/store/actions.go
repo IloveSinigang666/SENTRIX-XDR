@@ -65,6 +65,20 @@ func (s *DB) DeleteExclusion(ctx context.Context, id string) error {
 	return nil
 }
 
+// SetUserPasswordHash updates one user's bcrypt password hash (used for the
+// machine's API credential - SOAR logs in with it).
+func (s *DB) SetUserPasswordHash(ctx context.Context, userID, passwordHash string) error {
+	ct, err := s.sql.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`,
+		passwordHash, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := ct.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 /* ---------------- settings (local key/value) ---------------- */
 
 // GetSetting returns a setting value ("" when unset) - used for dashboard

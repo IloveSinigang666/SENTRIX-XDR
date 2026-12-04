@@ -327,6 +327,11 @@ export const liveApi = {
   testWebhook: (id: string) =>
     call<{ ok: boolean; status?: number; error?: string }>(`/api/webhooks/${id}/test`, { method: 'POST' }),
 
+  credential: () => call<{ email: string; password: string; note?: string }>('/api/credential'),
+
+  rotateCredential: () =>
+    call<{ email: string; password: string; note?: string }>('/api/credential/rotate', { method: 'POST' }),
+
   exportEventsCsv: () => apiText('/api/export/events.csv?limit=1000', getToken()),
   exportDetectionsCsv: () => apiText('/api/export/detections.csv', getToken()),
 }

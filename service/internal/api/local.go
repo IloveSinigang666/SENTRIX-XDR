@@ -44,6 +44,16 @@ type Local struct {
 	// LiveProcesses serves the machine's real-time process table (nil when
 	// collection is disabled).
 	LiveProcesses func(ctx context.Context) ([]collector.LiveProcess, error)
+
+	// credUserID + credEmail identify the local user for the API credential.
+	credUserID string
+	credEmail  string
+}
+
+// SetCredentialUser wires the local user identity used for the API credential.
+func (l *Local) SetCredentialUser(userID, email string) {
+	l.credUserID = userID
+	l.credEmail = email
 }
 
 func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +76,12 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case strings.HasPrefix(path, "/api/exclusions/") && r.Method == http.MethodDelete:
 		l.exclusionsDelete(w, r)
+		return
+	case path == "/api/credential" && r.Method == http.MethodGet:
+		l.credentialGet(w, r)
+		return
+	case path == "/api/credential/rotate" && r.Method == http.MethodPost:
+		l.credentialRotate(w, r)
 		return
 	case path == "/api/data/purge-findings" && r.Method == http.MethodPost:
 		l.purgeFindings(w, r)
