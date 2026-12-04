@@ -423,6 +423,127 @@ function DataCard() {
   )
 }
 
+/* Process exclusions: known-benign tools the behavioral detectors skip.
+   Exclusions suppress FUTURE detections only - existing ones are cleared
+   from the Data tab. */
+function ExclusionsCard() {
+  const pushToast = useUi((s) => s.pushToast)
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['live-exclusions'],
+    queryFn: liveApi.exclusions,
+    retry: 1,
+  })
+  const items = data?.items ?? []
+
+  const [kind, setKind] = useState<'image' | 'path' | 'hash'>('image')
+  const [value, setValue] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const add = async () => {
+    if (!value.trim()) {
+      pushToast('err', 'Value required', 'Enter the process name, path prefix or SHA-256 to exclude')
+      return
+    }
+    setBusy(true)
+    try {
+      await liveApi.createExclusion(kind, value.trim(), note.trim())
+      pushToast('ok', 'Exclusion added', 'Future detections for this process are suppressed')
+      setValue(''); setNote('')
+      await refetch()
+    } catch (e) {
+      pushToast('err', 'Add failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async (id: string) => {
+    try {
+      await liveApi.deleteExclusion(id)
+      pushToast('info', 'Exclusion removed', 'The detector will flag this process again if it misbehaves')
+      await refetch()
+    } catch (e) {
+      pushToast('err', 'Remove failed', e instanceof Error ? e.message : 'unknown error')
+    }
+  }
+
+  const kindLabel: Record<string, string> = { image: 'process name', path: 'path prefix', hash: 'SHA-256' }
+
+  return (
+    <div className="mt-3 grid grid-cols-12 gap-3">
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-7">
+        <div className="text-[12.5px] font-bold">Process exclusions</div>
+        <p className="mt-0.5 text-[11px] text-fg-subtle">
+          Known-benign tools the behavioral detectors skip (unsigned utilities,
+          user-path apps). Exclusions suppress future detections only.
+        </p>
+
+        <div className="mt-3 rounded-lg border border-border bg-bg p-3">
+          <div className="grid gap-2 sm:grid-cols-[140px_1fr]">
+            <Field label="Match by">
+              <Select
+                ariaLabel="Exclusion kind"
+                value={kind}
+                onChange={(v) => setKind(v as typeof kind)}
+                options={[
+                  { value: 'image', label: 'Process name' },
+                  { value: 'path', label: 'Path prefix' },
+                  { value: 'hash', label: 'SHA-256' },
+                ]}
+                className="w-full"
+              />
+            </Field>
+            <Field label={kind === 'image' ? 'Process name' : kind === 'path' ? 'Folder prefix' : 'File hash'}>
+              <input className={inputCls} placeholder={kind === 'image' ? 'GHelper.exe' : kind === 'path' ? 'C:\\Tools\\GHelper\\' : '8c12c9f4…'}
+                value={value} onChange={(e) => setValue(e.target.value)} />
+            </Field>
+          </div>
+          <Field label="Note (optional)">
+            <input className={inputCls} placeholder="e.g. ASUS system utility - known good" value={note}
+              onChange={(e) => setNote(e.target.value)} />
+          </Field>
+          <Button size="sm" variant="primary" disabled={busy || !value.trim()} onClick={() => void add()}>
+            {busy ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />} Add exclusion
+          </Button>
+        </div>
+
+        <div className="mt-3 space-y-2">
+          {items.map((ex) => (
+            <div key={ex.id} className="flex items-center gap-2 rounded-lg border border-border bg-bg px-2.5 py-2">
+              <GenericPill className="pill-progress">{kindLabel[ex.kind] ?? ex.kind}</GenericPill>
+              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg" title={ex.value}>{ex.value}</span>
+              {ex.note && <span className="hidden truncate text-[10px] text-fg-subtle md:inline">{ex.note}</span>}
+              <Button size="sm" variant="ghost" className="!px-1.5 !py-0.5 !text-[10px] !text-err hover:!bg-err/10"
+                onClick={() => void remove(ex.id)}>
+                Remove
+              </Button>
+            </div>
+          ))}
+          {items.length === 0 && !isLoading && (
+            <EmptyState title="No exclusions" sub="Add one when a known-good tool keeps getting flagged." icon={<ShieldCheck size={16} />} />
+          )}
+        </div>
+      </div>
+
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4 lg:col-span-5">
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><ShieldCheck size={13} /> How matching works</div>
+        <ul className="mt-2 space-y-2 text-[11px] leading-snug text-fg-muted">
+          <li><b className="text-fg">Process name</b> matches the image basename exactly (case-insensitive) - survives folder moves.</li>
+          <li><b className="text-fg">Path prefix</b> matches everything under a folder - use for whole tools with helpers.</li>
+          <li><b className="text-fg">SHA-256</b> matches the exact file - strongest, survives renames.</li>
+        </ul>
+        <div className="mt-3 rounded-lg border border-dashed border-warn/50 bg-warn/5 p-2.5 text-[10px] leading-snug text-fg-muted">
+          Exclusions reduce detection coverage - only add tools you trust. They suppress the
+          behavioral detectors (unsigned callout, user-path execution, command lines) but NOT
+          IOC matches: an excluded process talking to a known-bad IP still alerts.
+          Adding one does not delete existing detections - clear them from the Data tab.
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function loadPrefs(): NotifPrefs {
   try {
     const raw = localStorage.getItem('aegis-live-notifications')
@@ -463,6 +584,7 @@ export function LiveSettings() {
     { id: 'defaults', label: 'Detection defaults' },
     ...(IS_DESKTOP ? [{ id: 'intel', label: 'Threat Intel keys' }] : []),
     ...(IS_DESKTOP ? [{ id: 'integrations', label: 'Integrations' }] : []),
+    ...(IS_DESKTOP ? [{ id: 'exclusions', label: 'Exclusions' }] : []),
     ...(IS_DESKTOP ? [{ id: 'data', label: 'Data' }] : []),
     { id: 'users', label: 'Users & RBAC', count: isAdmin ? users.length : undefined },
   ]
@@ -713,6 +835,8 @@ export function LiveSettings() {
       {tab === 'intel' && IS_DESKTOP && <IntelKeysCard />}
 
       {tab === 'integrations' && IS_DESKTOP && <WebhooksCard />}
+
+      {tab === 'exclusions' && IS_DESKTOP && <ExclusionsCard />}
 
       {tab === 'data' && IS_DESKTOP && <DataCard />}
 

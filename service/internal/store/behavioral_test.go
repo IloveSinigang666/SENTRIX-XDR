@@ -9,6 +9,55 @@ import (
 	"aegis/internal/detect"
 )
 
+// The exclusion allowlist: a known-benign unsigned tool (GHelper pattern -
+// user-writable path + callout) must not fire, while a non-excluded one does.
+func TestExclusionsSuppressBehavioralDetectors(t *testing.T) {
+	db := openTest(t)
+	ctx := context.Background()
+	_, ep, _ := db.EnsureLocalIdentity(ctx, HostInfo{Hostname: "test-pc"})
+	engine := detect.New(db)
+
+	if _, err := db.CreateExclusion(ctx, "image", "GHelper.exe", "ASUS utility - known good"); err != nil {
+		t.Fatalf("create exclusion: %v", err)
+	}
+
+	now := time.Now().UTC()
+	mk := func(pid, image, dest string) []EventIn {
+		proc, _ := json.Marshal(map[string]any{
+			"Pid": pid, "Image": image, "User": "RENE", "Signed": false,
+		})
+		conn, _ := json.Marshal(map[string]any{
+			"Pid": pid, "DestinationIp": dest, "DestinationPort": "443",
+		})
+		return []EventIn{
+			{EndpointID: ep.ID, Type: "process_create", TS: &now, Label: image, Payload: proc},
+			{EndpointID: ep.ID, Type: "net_connect", TS: &now, Label: "conn", Payload: conn},
+		}
+	}
+
+	// excluded process: no detections
+	if _, err := db.CreateEvents(ctx, mk("6001", `C:\Users\rene\GHelper\GHelper.exe`, "1.2.3.4"), false); err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if err := engine.RunOnce(ctx); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if _, total, _ := db.ListDetections(ctx, "", "", "", 10, 0); total != 0 {
+		t.Fatalf("excluded process fired: %d detections", total)
+	}
+
+	// non-excluded process: fires
+	if _, err := db.CreateEvents(ctx, mk("6002", `C:\Users\rene\GHelper\evil.exe`, "5.6.7.8"), false); err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if err := engine.RunOnce(ctx); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if _, total, _ := db.ListDetections(ctx, "", "", "", 10, 0); total != 1 {
+		t.Fatalf("non-excluded process did not fire: %d", total)
+	}
+}
+
 // The reverse-shell acceptance test: an unsigned exe phones home to an
 // attacker IP -> critical detection (and, with a second signal, an incident).
 // A NEW attack instance (new pid) opens a NEW detection even while the first

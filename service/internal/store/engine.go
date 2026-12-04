@@ -238,6 +238,25 @@ func (s *DB) PurgeFindings(ctx context.Context) (detections, incidents int64, er
 	return detections, incidents, nil
 }
 
+// Exclusions resolves the process allowlist for the behavioral detectors
+// (dashboard-entered exclusions win; the table is the single source).
+func (s *DB) Exclusions(ctx context.Context) ([]detect.Exclusion, error) {
+	rows, err := s.sql.QueryContext(ctx, `SELECT kind, value FROM exclusions ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []detect.Exclusion
+	for rows.Next() {
+		var ex detect.Exclusion
+		if err := rows.Scan(&ex.Kind, &ex.Value); err != nil {
+			return nil, err
+		}
+		out = append(out, ex)
+	}
+	return out, rows.Err()
+}
+
 // DetectionDetailByID adapts the full Detection DTO to the lean view the
 // webhook envelope builder uses.
 func (s *DB) DetectionDetailByID(ctx context.Context, id string) (detect.DetectionDetail, error) {

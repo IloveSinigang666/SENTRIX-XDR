@@ -127,6 +127,7 @@ type EngineStore interface {
 	ThresholdBursts(ctx context.Context, q ThresholdQuery) ([]EndpointCount, error)
 	IocNetHits(ctx context.Context, watermark time.Time) ([]IocHit, error)
 	RecentEventsByTypes(ctx context.Context, types []string, since time.Time, limit int) ([]EventHit, error)
+	Exclusions(ctx context.Context) ([]Exclusion, error)
 	HasOpenDetection(ctx context.Context, ruleID, endpointID, subject string) (bool, error)
 	DetectionDetailByID(ctx context.Context, id string) (DetectionDetail, error)
 	InsertDetection(ctx context.Context, d DetectionInsert) (string, error)

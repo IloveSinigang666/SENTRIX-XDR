@@ -58,6 +58,15 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/quarantine" && r.Method == http.MethodGet:
 		l.quarantineList(w, r)
 		return
+	case path == "/api/exclusions" && r.Method == http.MethodGet:
+		l.exclusionsList(w, r)
+		return
+	case path == "/api/exclusions" && r.Method == http.MethodPost:
+		l.exclusionsCreate(w, r)
+		return
+	case strings.HasPrefix(path, "/api/exclusions/") && r.Method == http.MethodDelete:
+		l.exclusionsDelete(w, r)
+		return
 	case path == "/api/data/purge-findings" && r.Method == http.MethodPost:
 		l.purgeFindings(w, r)
 		return
@@ -287,6 +296,58 @@ func (l *Local) purgeFindings(w http.ResponseWriter, r *http.Request) {
 		"cleared":    map[string]any{"detections": dets, "incidents": incs},
 		"note":       "events, rules, settings and the audit ledger were kept",
 	})
+}
+
+func (l *Local) exclusionsList(w http.ResponseWriter, r *http.Request) {
+	items, err := l.DB.ListExclusions(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
+}
+
+func (l *Local) exclusionsCreate(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind string `json:"kind"`
+		Value string `json:"value"`
+		Note string `json:"note"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	in.Kind = strings.ToLower(strings.TrimSpace(in.Kind))
+	in.Value = strings.TrimSpace(in.Value)
+	switch in.Kind {
+	case "image", "path", "hash":
+	default:
+		writeErr(w, http.StatusBadRequest, "kind must be image, path or hash")
+		return
+	}
+	if in.Value == "" {
+		writeErr(w, http.StatusBadRequest, "value is required")
+		return
+	}
+	ex, err := l.DB.CreateExclusion(r.Context(), in.Kind, in.Value, strings.TrimSpace(in.Note))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, ex)
+}
+
+func (l *Local) exclusionsDelete(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/api/exclusions/")
+	if err := l.DB.DeleteExclusion(r.Context(), id); err != nil {
+		if err == store.ErrNotFound {
+			writeErr(w, http.StatusNotFound, "exclusion not found")
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"deleted": "true"})
 }
 
 func (l *Local) quarantineList(w http.ResponseWriter, r *http.Request) {

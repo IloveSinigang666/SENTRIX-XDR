@@ -179,6 +179,24 @@ func (s *Store) HasOpenDetection(ctx context.Context, ruleID, endpointID, subjec
 	return err == nil, err
 }
 
+// Exclusions resolves the process allowlist for the behavioral detectors.
+func (s *Store) Exclusions(ctx context.Context) ([]detect.Exclusion, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT kind, value FROM exclusions ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []detect.Exclusion
+	for rows.Next() {
+		var ex detect.Exclusion
+		if err := rows.Scan(&ex.Kind, &ex.Value); err != nil {
+			return nil, err
+		}
+		out = append(out, ex)
+	}
+	return out, rows.Err()
+}
+
 // DetectionDetailByID adapts the full Detection DTO to the lean view the
 // webhook envelope builder uses.
 func (s *Store) DetectionDetailByID(ctx context.Context, id string) (detect.DetectionDetail, error) {

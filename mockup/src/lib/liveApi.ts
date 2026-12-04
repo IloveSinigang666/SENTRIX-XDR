@@ -164,6 +164,17 @@ export const liveApi = {
       method: 'POST',
     }),
 
+  exclusions: () => call<{ items: LiveExclusion[]; total: number }>('/api/exclusions'),
+
+  createExclusion: (kind: string, value: string, note = '') =>
+    call<LiveExclusion>('/api/exclusions', {
+      method: 'POST',
+      body: JSON.stringify({ kind, value, note }),
+    }),
+
+  deleteExclusion: (id: string) =>
+    call<{ deleted: string }>(`/api/exclusions/${id}`, { method: 'DELETE' }),
+
   enrollmentCodes: () => call<{ items: LiveEnrollmentCode[] }>('/api/enrollment/codes'),
 
   revokeEnrollment: (code: string) =>
@@ -388,6 +399,14 @@ export type LiveWebhook = {
   lastFire?: string | null
   lastCode?: number | null
   fireCount: number
+}
+
+export type LiveExclusion = {
+  id: string
+  kind: 'image' | 'path' | 'hash'
+  value: string
+  note?: string
+  createdAt: string
 }
 
 export type EnrichResult = {

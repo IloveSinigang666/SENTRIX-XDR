@@ -9,7 +9,61 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/google/uuid"
 )
+
+/* ---------------- process exclusions ---------------- */
+
+// Exclusion is one allowlist entry (full DTO for the settings UI). The
+// behavioral detectors match processes against these and skip excluded ones.
+type Exclusion struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"` // image | path | hash
+	Value     string `json:"value"`
+	Note      string `json:"note,omitempty"`
+	CreatedAt string `json:"createdAt"`
+}
+
+func (s *DB) ListExclusions(ctx context.Context) ([]Exclusion, error) {
+	rows, err := s.sql.QueryContext(ctx, `SELECT id, kind, value, note, created_at
+		FROM exclusions ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Exclusion{}
+	for rows.Next() {
+		var e Exclusion
+		if err := rows.Scan(&e.ID, &e.Kind, &e.Value, &e.Note, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *DB) CreateExclusion(ctx context.Context, kind, value, note string) (Exclusion, error) {
+	id := uuid.NewString()
+	createdAt := Now()
+	_, err := s.sql.ExecContext(ctx, `INSERT INTO exclusions (id, kind, value, note, created_at)
+		VALUES (?, ?, ?, ?, ?)`, id, kind, value, note, createdAt)
+	if err != nil {
+		return Exclusion{}, err
+	}
+	return Exclusion{ID: id, Kind: kind, Value: value, Note: note, CreatedAt: createdAt}, nil
+}
+
+func (s *DB) DeleteExclusion(ctx context.Context, id string) error {
+	ct, err := s.sql.ExecContext(ctx, `DELETE FROM exclusions WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := ct.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
 
 /* ---------------- settings (local key/value) ---------------- */
 

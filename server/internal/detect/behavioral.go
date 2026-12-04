@@ -23,6 +23,69 @@ import (
 
 const behavioralWindow = 30 * time.Minute
 
+// Exclusion is one process-allowlist entry resolved by the store (kind:
+// image = image basename, path = path prefix, hash = SHA-256).
+type Exclusion struct {
+	Kind  string
+	Value string
+}
+
+// exclusionMatcher precomputes the allowlist for fast per-process checks.
+type exclusionMatcher struct {
+	names    map[string]bool
+	prefixes []string
+	hashes   map[string]bool
+}
+
+func buildExclusionMatcher(exs []Exclusion) *exclusionMatcher {
+	m := &exclusionMatcher{names: map[string]bool{}, hashes: map[string]bool{}}
+	for _, ex := range exs {
+		v := strings.ToLower(strings.TrimSpace(ex.Value))
+		switch ex.Kind {
+		case "image":
+			if v != "" {
+				m.names[strings.ToLower(baseName(v))] = true
+				m.names[v] = true // value given as bare name already
+			}
+		case "path":
+			if v != "" {
+				v = strings.ReplaceAll(v, "/", "\\")
+				if !strings.HasSuffix(v, "\\") {
+					v += "\\"
+				}
+				m.prefixes = append(m.prefixes, v)
+			}
+		case "hash":
+			if v != "" {
+				m.hashes[strings.ToLower(v)] = true
+			}
+		}
+	}
+	return m
+}
+
+// matchesImage reports whether a process image (full path) + hash is excluded.
+func (m *exclusionMatcher) matchesImage(image, hash string) bool {
+	if m == nil || (image == "" && hash == "") {
+		return false
+	}
+	lo := strings.ToLower(strings.ReplaceAll(image, "/", "\\"))
+	if lo != "" {
+		if m.names[lo] || m.names[strings.ToLower(baseName(lo))] {
+			return true
+		}
+		for _, p := range m.prefixes {
+			if strings.HasPrefix(lo, p) {
+				return true
+			}
+		}
+	}
+	if hash != "" && m.hashes[strings.ToLower(hash)] {
+		return true
+	}
+	return false
+}
+
 // BuiltinRuleIDs are the rule rows backing these detectors. Fixed UUIDs so
 // both the lab (rules.id is a uuid column) and the desktop service (TEXT)
 // can seed and reference them.
@@ -79,6 +142,13 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 		return err
 	}
 
+	// process allowlist: known-benign tools never reach the detectors
+	exs, err := e.st.Exclusions(ctx)
+	if err != nil {
+		return err
+	}
+	excl := buildExclusionMatcher(exs)
+
 	var procs, conns []EventHit
 	for _, h := range hits {
 		if h.EndpointID == "" || len(h.Payload) == 0 {
@@ -98,15 +168,15 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 		}
 		switch r.ID {
 		case BuiltinUnsignedNet:
-			if err := e.detUnsignedNet(ctx, procs, conns); err != nil {
+			if err := e.detUnsignedNet(ctx, procs, conns, excl); err != nil {
 				return err
 			}
 		case BuiltinUserPathExec:
-			if err := e.detUserPath(ctx, procs); err != nil {
+			if err := e.detUserPath(ctx, procs, excl); err != nil {
 				return err
 			}
 		case BuiltinSuspCmdline:
-			if err := e.detCmdline(ctx, procs); err != nil {
+			if err := e.detCmdline(ctx, procs, excl); err != nil {
 				return err
 			}
 		}
@@ -133,7 +203,7 @@ func procsOrConns(procs, conns *[]EventHit, h EventHit) {
 
 // detUnsignedNet: unsigned process (Signed=false in the snapshot payload)
 // with a recent outbound connection -> one critical detection per endpoint.
-func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit) error {
+func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit, excl *exclusionMatcher) error {
 	if len(conns) == 0 {
 		return nil
 	}
@@ -157,6 +227,9 @@ func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit) er
 		}
 		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
 		if image == "" {
+			continue
+		}
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
 			continue
 		}
 		if unsigned[p.EndpointID] == nil {
@@ -233,7 +306,7 @@ func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit) er
 }
 
 // detUserPath: a process executed from a user-writable location.
-func (e *Engine) detUserPath(ctx context.Context, procs []EventHit) error {
+func (e *Engine) detUserPath(ctx context.Context, procs []EventHit, excl *exclusionMatcher) error {
 	meta := behavioralRuleMeta[BuiltinUserPathExec]
 	fired := map[string]bool{}
 	for _, p := range procs {
@@ -246,6 +319,9 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit) error {
 			continue
 		}
 		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
+		if excl != nil && excl.matchesImage(path, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
 		if fired[p.EndpointID] {
 			continue
 		}
@@ -286,7 +362,7 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit) error {
 }
 
 // detCmdline: command lines matching known malicious patterns.
-func (e *Engine) detCmdline(ctx context.Context, procs []EventHit) error {
+func (e *Engine) detCmdline(ctx context.Context, procs []EventHit, excl *exclusionMatcher) error {
 	meta := behavioralRuleMeta[BuiltinSuspCmdline]
 	fired := map[string]bool{}
 	for _, p := range procs {
@@ -310,6 +386,9 @@ func (e *Engine) detCmdline(ctx context.Context, procs []EventHit) error {
 		}
 		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
 		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
 		if fired[p.EndpointID] {
 			continue
 		}
