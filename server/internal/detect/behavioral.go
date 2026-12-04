@@ -1,4 +1,4 @@
-package detect
+﻿package detect
 
 // Built-in behavioral detectors: cross-event correlations the rule language
 // cannot express (a spec matches ONE event; these join process_create with
@@ -108,6 +108,10 @@ const (
 	BuiltinServiceUserDir = "00000000-0000-0000-0000-00000000a009"
 	BuiltinDoubleExt      = "00000000-0000-0000-0000-00000000a00a"
 	BuiltinFastCallout    = "00000000-0000-0000-0000-00000000a00b"
+	BuiltinHiddenConsumer = "00000000-0000-0000-0000-00000000a00c"
+	BuiltinEvasionExit    = "00000000-0000-0000-0000-00000000a00d"
+	BuiltinRespawnLoop    = "00000000-0000-0000-0000-00000000a00e"
+	BuiltinResourceHog    = "00000000-0000-0000-0000-00000000a00f"
 )
 
 var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
@@ -122,6 +126,10 @@ var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
 	BuiltinServiceUserDir: {"high", "T1543.003", "Service installed from user-writable path"},
 	BuiltinDoubleExt:      {"medium", "T1036.007", "Double-extension executable"},
 	BuiltinFastCallout:    {"high", "T1105", "Dropped executable phoned home immediately"},
+	BuiltinHiddenConsumer: {"critical", "T1014", "Hidden process consuming resources"},
+	BuiltinEvasionExit:    {"critical", "T1562.001", "Process hides when Task Manager opens"},
+	BuiltinRespawnLoop:    {"high", "T1059", "Watchdog respawn loop detected"},
+	BuiltinResourceHog:    {"medium", "T1499", "Suspicious process consuming excessive resources"},
 }
 
 // user-writable path fragments (lowercase) - classic dropper locations
@@ -163,8 +171,8 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	}
 
 	hits, err := e.st.RecentEventsByTypes(ctx,
-		[]string{"process_create", "net_connect", "logon_failed", "service_installed"},
-		time.Now().Add(-behavioralWindow), 1200)
+		[]string{"process_create", "net_connect", "logon_failed", "service_installed", "host_metrics", "process_exit"},
+		time.Now().Add(-behavioralWindow), 1500)
 	if err != nil {
 		return err
 	}
@@ -176,7 +184,7 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	}
 	excl := buildExclusionMatcher(exs)
 
-	var procs, conns, failedLogons, serviceInstalls []EventHit
+	var procs, conns, failedLogons, serviceInstalls, hostMetrics, procExits []EventHit
 	for _, h := range hits {
 		if h.EndpointID == "" || len(h.Payload) == 0 {
 			continue
@@ -184,22 +192,19 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 		if strings.HasPrefix(h.TS.Format("2006-01-02T15:04:05"), "0001") {
 			continue // bad timestamp guard
 		}
-		// partition by type using the payload marker we can trust from the row
-		// order: the store returns mixed types, so re-detect via a cheap scan
-		procsOrConns(&procs, &conns, h)
-	}
-
-	// typed events that don't fit the proc/conn payload shapes
-	for _, h := range hits {
-		var m map[string]any
-		if json.Unmarshal(h.Payload, &m) != nil {
-			continue
-		}
-		switch {
-		case strField(m, "TargetUserName") != "" && (strField(m, "eventId") == "4625" || strField(m, "EventID") == "4625"):
+		switch h.Type {
+		case "process_create":
+			procs = append(procs, h)
+		case "net_connect":
+			conns = append(conns, h)
+		case "logon_failed":
 			failedLogons = append(failedLogons, h)
-		case strField(m, "Image") == "" && (strField(m, "ServiceName") != "" || strField(m, "ServiceFile") != ""):
+		case "service_installed":
 			serviceInstalls = append(serviceInstalls, h)
+		case "host_metrics":
+			hostMetrics = append(hostMetrics, h)
+		case "process_exit":
+			procExits = append(procExits, h)
 		}
 	}
 
@@ -252,26 +257,25 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			if err := e.detFastCallout(ctx, procs, conns, excl); err != nil {
 				return err
 			}
+		case BuiltinHiddenConsumer:
+			if err := e.detHiddenConsumer(ctx, hostMetrics, procs); err != nil {
+				return err
+			}
+		case BuiltinEvasionExit:
+			if err := e.detEvasionExit(ctx, procExits, procs, excl); err != nil {
+				return err
+			}
+		case BuiltinRespawnLoop:
+			if err := e.detRespawnLoop(ctx, procs, excl); err != nil {
+				return err
+			}
+		case BuiltinResourceHog:
+			if err := e.detResourceHog(ctx, procs, excl); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
-}
-
-// procsOrConns partitions events by their payload shape (process_create
-// payloads carry Image/Pid; net_connect carries DestinationIp).
-func procsOrConns(procs, conns *[]EventHit, h EventHit) {
-	var m map[string]any
-	if json.Unmarshal(h.Payload, &m) != nil {
-		return
-	}
-	if strField(m, "DestinationIp") != "" || strField(m, "DestinationAddress") != "" {
-		*conns = append(*conns, h)
-		return
-	}
-	if strField(m, "Image") != "" || strField(m, "New_Process_Name") != "" ||
-		strField(m, "NewProcessName") != "" || mapHas(m, "Pid") {
-		*procs = append(*procs, h)
-	}
 }
 
 // detUnsignedNet: unsigned process (Signed=false in the snapshot payload)
@@ -566,7 +570,7 @@ func inUserWritablePath(path string) bool {
 
 func strPtr(s string) *string { return &s }
 
-/* ---- expansion detectors (D4–D11) ---- */
+/* ---- expansion detectors (D4â€“D11) ---- */
 
 // critical system process names: legit ones live ONLY in System32
 var systemProcessNames = map[string]bool{
@@ -1209,6 +1213,355 @@ func parseFlexibleTime(s string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, fmt.Errorf("unrecognized time %q", s)
+}
+
+/* ---- anti-evasion detectors (E1–E4) ---- */
+
+// detHiddenConsumer: the machine's total CPU is high while the visible
+// process table explains little of it - signature of a process-hiding
+// rootkit (or a hidden miner). Requires the collector's own accounting.
+func (e *Engine) detHiddenConsumer(ctx context.Context, hostMetrics, procs []EventHit) error {
+	meta := behavioralRuleMeta[BuiltinHiddenConsumer]
+	// latest total CPU per endpoint
+	var latestTotal float64
+	latestAt := map[string]time.Time{}
+	for _, h := range hostMetrics {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		if f, ok := m["cpuPct"].(float64); ok {
+			if at, ok2 := latestAt[h.EndpointID]; !ok2 || h.TS.After(at) {
+				latestAt[h.EndpointID] = h.TS
+				latestTotal = f
+			}
+		}
+	}
+	if latestTotal < 50 {
+		return nil
+	}
+	// sum the latest known CPU% per process from recent snapshot events
+	sum := 0.0
+	perProc := map[string]float64{}
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		if f, ok := m["cpuPct"].(float64); ok {
+			perProc[strField(m, "Image", "image")] = f
+		}
+	}
+	for _, v := range perProc {
+		sum += v
+	}
+	if latestTotal < 50 || sum >= latestTotal/2 {
+		return nil // accounted for: not hidden
+	}
+	endpointID := ""
+	for ep := range latestAt {
+		endpointID = ep
+		break
+	}
+	if endpointID == "" {
+		return nil
+	}
+	has, err := e.st.HasOpenDetection(ctx, BuiltinHiddenConsumer, endpointID, "")
+	if err != nil {
+		return err
+	}
+	if has {
+		return nil
+	}
+	evidence, _ := json.Marshal(map[string]any{
+		"totalCPUPct":   latestTotal,
+		"explainedCPUPct": sum,
+		"unexplainedCPUPct": latestTotal - sum,
+		"note": "A large share of CPU time is not accounted for by any visible process - likely a hidden process (rootkit/evasion).",
+	})
+	detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+		RuleID:      strPtr(BuiltinHiddenConsumer),
+		EndpointID:  endpointID,
+		Subject:     "", // machine-wide
+		Sev:         meta.sev,
+		Confidence:  65,
+		Title:       meta.title,
+		Description: fmt.Sprintf("%.0f%% total CPU but only %.0f%% explained by visible processes - a hidden process is likely consuming resources (kernel hooking or evasion). Consider an offline scan.", latestTotal, sum),
+		Evidence:    evidence,
+		Mitre:       meta.mitre,
+	})
+	if err != nil {
+		return err
+	}
+	if err := e.st.BumpRuleHits(ctx, BuiltinHiddenConsumer); err != nil {
+		return err
+	}
+	e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": endpointID, "sev": meta.sev})
+	log.Printf("detect: %s - total %.0f%%, explained %.0f%%", meta.title, latestTotal, sum)
+	return nil
+}
+
+// detEvasionExit: an unsigned/user-path process exits right after Task
+// Manager (or a process explorer) starts, and respawns - the "hide when I
+// open Task Manager" watchdog pattern.
+func (e *Engine) detEvasionExit(ctx context.Context, exits, procs []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinEvasionExit]
+	fired := map[string]bool{}
+	// signature lookup: image(lower) -> Signed, from the process's own
+	// creation event (exit events do not carry the signature)
+	sigByImage := map[string]bool{}
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		if signed, present := boolField(m, "Signed"); present {
+			if img := strField(m, "Image", "New_Process_Name", "NewProcessName", "image"); img != "" {
+				sigByImage[strings.ToLower(img)] = signed
+			}
+		}
+	}
+	// tools that trigger the malware's self-defense
+	observerStarts := map[string]time.Time{} // endpoint -> latest observer start
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		b := strings.ToLower(baseName(image))
+		if b == "taskmgr.exe" || b == "procexp.exe" || b == "procexp64.exe" || b == "processhacker.exe" {
+			if at, ok := observerStarts[p.EndpointID]; !ok || p.TS.After(at) {
+				observerStarts[p.EndpointID] = p.TS
+			}
+		}
+	}
+	if len(observerStarts) == 0 {
+		return nil
+	}
+
+	// respawned images: image -> latest pid seen after exit
+	for _, x := range exits {
+		var m map[string]any
+		if json.Unmarshal(x.Payload, &m) != nil {
+			continue
+		}
+		image := strField(m, "Image", "image")
+		if image == "" || x.TS.IsZero() {
+			continue
+		}
+		lo := strings.ToLower(image)
+		signed, haveSig := sigByImage[lo]
+		susp := inUserWritablePath(image) || (haveSig && !signed)
+		if !susp {
+			continue
+		}
+		observerAt, ok := observerStarts[x.EndpointID]
+		if !ok {
+			continue
+		}
+		// exit happened within 15s AFTER an observer started
+		if x.TS.Before(observerAt) || x.TS.Sub(observerAt) > 15*time.Second {
+			continue
+		}
+		// and the image respawned within 2 minutes
+		respawned := false
+		for _, p := range procs {
+			var pm map[string]any
+			if json.Unmarshal(p.Payload, &pm) != nil {
+				continue
+			}
+			img := strField(pm, "Image", "New_Process_Name", "NewProcessName", "image")
+			if strings.EqualFold(img, image) && p.TS.After(x.TS) && p.TS.Sub(x.TS) <= 2*time.Minute {
+				respawned = true
+				break
+			}
+		}
+		if !respawned {
+			continue
+		}
+		if fired[x.EndpointID] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinEvasionExit, x.EndpointID, image)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"process":    map[string]any{"image": image},
+			"observer":   "task manager / process explorer started",
+			"exitedAt":   x.TS.UTC().Format(time.RFC3339),
+			"respawned":  true,
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:      strPtr(BuiltinEvasionExit),
+			EndpointID:  x.EndpointID,
+			Subject:     image,
+			Sev:         meta.sev,
+			Confidence:  70,
+			Title:       meta.title,
+			Description: fmt.Sprintf("%s exited as soon as Task Manager opened and respawned afterward - self-defense evasion. The process is hiding from inspection.", image),
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinEvasionExit); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": x.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s", meta.title, image)
+		fired[x.EndpointID] = true
+	}
+	return nil
+}
+
+// detRespawnLoop: the same unsigned/user-path image re-created >= 3 times in
+// 30 minutes with fresh pids - a watchdog keeping it alive.
+func (e *Engine) detRespawnLoop(ctx context.Context, procs []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinRespawnLoop]
+	fired := map[string]bool{}
+	counts := map[string]map[string]int{} // endpoint -> image(lower) -> count
+	example := map[string]string{}        // endpoint|image -> latest pid
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		if image == "" {
+			continue
+		}
+		signed, present := boolField(m, "Signed")
+		susp := (present && !signed) || (!present && inUserWritablePath(image))
+		if !susp {
+			continue
+		}
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
+		key := strings.ToLower(image)
+		if counts[p.EndpointID] == nil {
+			counts[p.EndpointID] = map[string]int{}
+		}
+		counts[p.EndpointID][key]++
+		example[p.EndpointID+"|"+key] = pidField(m, "Pid", "NewProcessId", "ProcessId")
+	}
+	for endpointID, imgs := range counts {
+		for image, n := range imgs {
+			if n < 3 {
+				continue
+			}
+			dedupKey := endpointID + image
+			if fired[dedupKey] {
+				continue
+			}
+			has, err := e.st.HasOpenDetection(ctx, BuiltinRespawnLoop, endpointID, image)
+			if err != nil {
+				return err
+			}
+			if has {
+				continue
+			}
+			evidence, _ := json.Marshal(map[string]any{
+				"image":      image,
+				"respawns":   n,
+				"windowMin":  30,
+			})
+			detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+				RuleID:      strPtr(BuiltinRespawnLoop),
+				EndpointID:  endpointID,
+				Subject:     image,
+				Sev:         meta.sev,
+				Confidence:  75,
+				Title:       meta.title,
+				Description: fmt.Sprintf("%s was launched %d times within 30 minutes with fresh PIDs - a watchdog is keeping it alive.", image, n),
+				Evidence:    evidence,
+				Mitre:       meta.mitre,
+			})
+			if err != nil {
+				return err
+			}
+			if err := e.st.BumpRuleHits(ctx, BuiltinRespawnLoop); err != nil {
+				return err
+			}
+			e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": endpointID, "sev": meta.sev})
+			log.Printf("detect: %s - %s (%d respawns)", meta.title, image, n)
+			fired[dedupKey] = true
+		}
+	}
+	return nil
+}
+
+// detResourceHog: an unsigned/user-path process with sustained high CPU or a
+// very large working set.
+func (e *Engine) detResourceHog(ctx context.Context, procs []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinResourceHog]
+	fired := map[string]bool{}
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		if image == "" {
+			continue
+		}
+		signed, present := boolField(m, "Signed")
+		susp := (present && !signed) || (!present && inUserWritablePath(image))
+		if !susp {
+			continue
+		}
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
+		cpuPct, hasCPU := m["cpuPct"].(float64)
+		memMB, hasMem := m["memMB"].(float64)
+		hog := (hasCPU && cpuPct >= 50) || (hasMem && memMB >= 500)
+		if !hog {
+			continue
+		}
+		if fired[p.EndpointID] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinResourceHog, p.EndpointID, image)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
+		evidence, _ := json.Marshal(map[string]any{
+			"process":    map[string]any{"pid": pid, "image": image, "cpuPct": cpuPct, "memMB": memMB},
+			"observedAt": p.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:      strPtr(BuiltinResourceHog),
+			EndpointID:  p.EndpointID,
+			Subject:     image,
+			Sev:         meta.sev,
+			Confidence:  65,
+			Title:       meta.title,
+			Description: fmt.Sprintf("%s (pid %s) is consuming excessive resources (CPU %.0f%%, %.0f MB) - crypto-miner or runaway payload behavior.", baseName(image), pid, cpuPct, memMB),
+			Evidence:    evidence,
+			Mitre:       meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinResourceHog); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": p.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s (pid %s, cpu %.0f%%, mem %.0f MB)", meta.title, baseName(image), pid, cpuPct, memMB)
+		fired[p.EndpointID] = true
+	}
+	return nil
 }
 
 func baseName(path string) string {

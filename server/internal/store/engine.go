@@ -142,7 +142,7 @@ func (s *Store) IocNetHits(ctx context.Context, watermark time.Time) ([]detect.I
 // RecentEventsByTypes returns the most recent events of the given types
 // across all endpoints (behavioral detectors correlate across the window).
 func (s *Store) RecentEventsByTypes(ctx context.Context, types []string, since time.Time, limit int) ([]detect.EventHit, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT e.endpoint_id, e.ts, e.payload FROM events e
+	rows, err := s.Pool.Query(ctx, `SELECT e.endpoint_id, e.ts, e.type, e.payload FROM events e
 		WHERE e.type = ANY($1) AND e.ts > $2
 		ORDER BY e.ts DESC LIMIT $3`, types, since, limit)
 	if err != nil {
@@ -152,7 +152,7 @@ func (s *Store) RecentEventsByTypes(ctx context.Context, types []string, since t
 	var out []detect.EventHit
 	for rows.Next() {
 		var h detect.EventHit
-		if err := rows.Scan(&h.EndpointID, &h.TS, &h.Payload); err != nil {
+		if err := rows.Scan(&h.EndpointID, &h.TS, &h.Type, &h.Payload); err != nil {
 			return nil, err
 		}
 		out = append(out, h)

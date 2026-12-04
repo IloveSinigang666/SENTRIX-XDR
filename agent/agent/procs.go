@@ -1,4 +1,4 @@
-package agent
+﻿package agent
 
 import (
 	"crypto/sha256"
@@ -25,7 +25,51 @@ type ProcessInfo struct {
 	Hash     string // SHA-256 of the image, when readable
 	Signed   bool
 	Verified bool // hash + signature were actually checked
+	CPUTotalNs uint64
+	MemMB    float64
 }
+
+// cpuSample is the previous scan's kernel+user CPU time for a pid.
+type cpuSample struct {
+	totalNs uint64
+	at      time.Time
+}
+
+// procResource reads kernel+user CPU time (nanoseconds) and working set (MB)
+// for a live process. Errors leave zeros (reported as 0% CPU).
+func procResource(h windows.Handle) (totalNs uint64, memMB float64) {
+	var ctime, etime, ktime, utime windows.Filetime
+	if err := windows.GetProcessTimes(h, &ctime, &etime, &ktime, &utime); err == nil {
+		totalNs = uint64(ktime.Nanoseconds()) + uint64(utime.Nanoseconds())
+	}
+	// GetProcessMemoryInfo is not in x/sys/windows - declare via psapi.
+	var pmc processMemoryCounters
+	r1, _, _ := procGetProcessMemoryInfo.Call(
+		uintptr(h),
+		uintptr(unsafe.Pointer(&pmc)),
+		unsafe.Sizeof(pmc),
+	)
+	if r1 != 0 {
+		memMB = float64(pmc.WorkingSetSize) / (1024 * 1024)
+	}
+	return totalNs, memMB
+}
+
+// processMemoryCounters mirrors PROCESS_MEMORY_COUNTERS (psapi).
+type processMemoryCounters struct {
+	cb                      uint32
+	PageFaultCount          uint32
+	PeakWorkingSetSize      uintptr
+	WorkingSetSize          uintptr
+	QuotaPeakPagedPoolUsage uintptr
+	QuotaPagedPoolUsage     uintptr
+	QuotaNonPagedPoolUsage  uintptr
+	PagefileUsage           uintptr
+	PeakPagefileUsage       uintptr
+}
+
+var procpsapi = windows.NewLazySystemDLL("psapi.dll")
+var procGetProcessMemoryInfo = procpsapi.NewProc("GetProcessMemoryInfo")
 
 // SnapshotProcesses enumerates the live process table with Toolhelp32 and
 // opens each process once for its image path, owner and start time. Unlike
@@ -49,7 +93,7 @@ func SnapshotProcesses() ([]ProcessInfo, error) {
 			continue // System Idle Process - not useful as a graph node
 		}
 		p := ProcessInfo{PID: e.ProcessID, PPID: e.ParentProcessID}
-		p.Image, p.User, p.Started = inspectProcess(e.ProcessID)
+		p.Image, p.User, p.Started, p.CPUTotalNs, p.MemMB = inspectProcess(e.ProcessID)
 		if p.Image == "" {
 			p.Image = windows.UTF16ToString(e.ExeFile[:])
 		}
@@ -90,13 +134,15 @@ func (t *ProcTracker) rememberParents(seen map[uint32]string) {
 // inspectProcess opens pid once and reads everything the inspector needs.
 // Failures are per-field: protected or short-lived processes still yield the
 // Toolhelp base name via the caller.
-func inspectProcess(pid uint32) (image, user string, started time.Time) {
+func inspectProcess(pid uint32) (image, user string, started time.Time, cpuNs uint64, memMB float64) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
-		return "", "", time.Time{}
+		return "", "", time.Time{}, 0, 0
 	}
 	defer windows.CloseHandle(h)
-	return imagePath(h), tokenUser(h), processStart(h)
+	image, user, started = imagePath(h), tokenUser(h), processStart(h)
+	cpuNs, memMB = procResource(h)
+	return image, user, started, cpuNs, memMB
 }
 
 func imagePath(h windows.Handle) string {
@@ -359,6 +405,10 @@ type ProcTracker struct {
 	seen  map[uint32]string // pid -> image
 	files map[string]fileMeta
 	scans int
+	// cpu tracking for per-process CPU% (delta of kernel+user time between
+	// scans, normalised to wall time) and working-set samples.
+	cpu      map[uint32]cpuSample
+	lastScan time.Time
 	// memory remembers pid -> image from previous scans. The live table only
 	// resolves a child's parent while both are running; this lets a snapshot
 	// still name a parent that exited since the last scan. Bounded FIFO.
@@ -412,6 +462,25 @@ func (t *ProcTracker) Scan() []InEvent {
 		}
 		p.Hash, p.Signed, p.Verified = meta.hash, meta.signed, meta.verified
 
+		// per-process CPU%: delta of kernel+user time over elapsed wall time
+		var cpuPct float64
+		if prev, ok := t.cpu[p.PID]; ok {
+			elapsed := now.Sub(prev.at).Seconds()
+			if elapsed > 0 {
+				cpuPct = float64(p.CPUTotalNs-prev.totalNs) / elapsed / 1e6
+				if cpuPct < 0 {
+					cpuPct = 0
+				}
+				if cpuPct > 100 {
+					cpuPct = 100
+				}
+			}
+		}
+		if t.cpu == nil {
+			t.cpu = map[uint32]cpuSample{}
+		}
+		t.cpu[p.PID] = cpuSample{totalNs: p.CPUTotalNs, at: now}
+
 		payload := map[string]any{
 			"Image":       p.Image,
 			"ParentImage": p.Parent,
@@ -435,6 +504,8 @@ func (t *ProcTracker) Scan() []InEvent {
 		if p.Verified {
 			payload["Signed"] = p.Signed
 		}
+		payload["cpuPct"] = cpuPct
+		payload["memMB"] = p.MemMB
 		events = append(events, InEvent{
 			TS:      &now,
 			Type:    "process_create",
@@ -442,6 +513,30 @@ func (t *ProcTracker) Scan() []InEvent {
 			Payload: payload,
 		})
 	}
+	// Exit events: pids present in the previous scan but gone now. These feed
+	// the evasion detector (processes that hide when Task Manager opens).
+	if t.lastScan.IsZero() {
+		t.lastScan = now
+	}
+	for pid, img := range t.seen {
+		if _, still := current[pid]; still {
+			continue
+		}
+		payload := map[string]any{
+			"Pid":     pid,
+			"Image":   img,
+			"exit":    true,
+			"source":  "process_snapshot",
+		}
+		events = append(events, InEvent{
+			TS:      &now,
+			Type:    "process_exit",
+			Label:   fmt.Sprintf("%s (pid %d) exited", img, pid),
+			Payload: payload,
+		})
+	}
+	t.lastScan = now
+
 	t.seen = current
 	return events
 }

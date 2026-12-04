@@ -68,6 +68,7 @@ type RuleRow struct {
 type EventHit struct {
 	EndpointID string
 	TS         time.Time
+	Type       string
 	Payload    []byte
 }
 

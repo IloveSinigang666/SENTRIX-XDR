@@ -176,7 +176,7 @@ func (s *DB) RecentEventsByTypes(ctx context.Context, types []string, since time
 		args = append(args, t)
 	}
 	args = append(args, FromTime(since), limit)
-	rows, err := s.sql.QueryContext(ctx, `SELECT e.endpoint_id, e.ts, e.payload FROM events e
+	rows, err := s.sql.QueryContext(ctx, `SELECT e.endpoint_id, e.ts, e.type, e.payload FROM events e
 		WHERE e.type IN (`+qs+`) AND e.ts > ?
 		ORDER BY e.ts DESC LIMIT ?`, args...)
 	if err != nil {
@@ -186,10 +186,11 @@ func (s *DB) RecentEventsByTypes(ctx context.Context, types []string, since time
 	var out []detect.EventHit
 	for rows.Next() {
 		var h detect.EventHit
-		var ts, payload string
-		if err := rows.Scan(&h.EndpointID, &ts, &payload); err != nil {
+		var ts, payload, typ string
+		if err := rows.Scan(&h.EndpointID, &ts, &typ, &payload); err != nil {
 			return nil, err
 		}
+		h.Type = typ
 		if h.TS, err = ParseTime(ts); err != nil {
 			h.TS = time.Now().UTC()
 		}
