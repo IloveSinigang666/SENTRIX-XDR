@@ -69,7 +69,7 @@ function IntelKeysCard() {
     patch(kind, { busy: true })
     try {
       await liveApi.saveIntelKey(kind, key)
-      pushToast('ok', 'Key saved', 'DPAPI-encrypted on this device Â· effective immediately')
+      pushToast('ok', 'Key saved', 'DPAPI-encrypted on this device · effective immediately')
       setRows((r) => ({ ...r, [kind]: { ...rowFor(kind), draft: '', busy: false, result: undefined } }))
       await refetch()
     } catch (e) {
@@ -115,7 +115,7 @@ function IntelKeysCard() {
           enrichment lookups. Free tiers cover all four providers.
         </p>
 
-        {isLoading && <div className="mt-3 text-[11.5px] text-fg-subtle">Reading key statusâ€¦</div>}
+        {isLoading && <div className="mt-3 text-[11.5px] text-fg-subtle">Reading key status…</div>}
 
         <div className="mt-3 space-y-2.5">
           {items.map((st) => {
@@ -130,7 +130,7 @@ function IntelKeysCard() {
                       {st.source === 'dashboard' ? 'stored on device' : 'from environment'}
                     </GenericPill>
                   ) : (
-                    <GenericPill className="pill-fp">not configured Â· SIM fallback</GenericPill>
+                    <GenericPill className="pill-fp">not configured · SIM fallback</GenericPill>
                   )}
                   {st.keyed && st.preview && <Mono className="ml-auto text-[10px] text-fg-subtle">{st.preview}</Mono>}
                 </div>
@@ -140,7 +140,7 @@ function IntelKeysCard() {
                     <input
                       type={row.show ? 'text' : 'password'}
                       className={inputCls + ' pr-9'}
-                      placeholder={st.keyed ? 'Paste to replaceâ€¦' : `Paste ${st.provider} API keyâ€¦`}
+                      placeholder={st.keyed ? 'Paste to replace…' : `Paste ${st.provider} API key…`}
                       value={row.draft}
                       onChange={(e) => patch(st.kind, { draft: e.target.value })}
                       autoComplete="off"
@@ -170,7 +170,7 @@ function IntelKeysCard() {
                 {row.result && (
                   <div className={cn('mt-2 rounded-md px-2 py-1 text-[10.5px] font-medium',
                     row.result.ok ? 'bg-ok/10 text-ok' : 'bg-err/10 text-err')}>
-                    {row.result.ok ? 'âœ“ ' : 'âœ— '}{row.result.msg}
+                    {row.result.ok ? '✓ ' : '✗ '}{row.result.msg}
                   </div>
                 )}
               </div>
@@ -194,7 +194,7 @@ function IntelKeysCard() {
           ))}
         </ol>
         <div className="mt-3 rounded-lg border border-dashed border-warn/50 bg-warn/5 p-2.5 text-[10px] leading-snug text-fg-muted">
-          Free tiers: AbuseIPDB 1,000 checks/day Â· VirusTotal 4/min, 500/day Â· OTX and ThreatFox free.
+          Free tiers: AbuseIPDB 1,000 checks/day · VirusTotal 4/min, 500/day · OTX and ThreatFox free.
           Dashboard keys override environment variables; clearing a key falls back to env (if set) or SIM.
         </div>
       </div>
@@ -237,7 +237,7 @@ function CredentialCard() {
       <div className="mt-1 flex items-center gap-2">
         <Mono className="text-[10px] text-fg-subtle w-14">password</Mono>
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg">
-          {show ? cred?.password ?? '...' : 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢'}
+          {show ? cred?.password ?? '...' : '••••••••••••'}
         </span>
         <button onClick={() => setShow((v) => !v)} className="flex-none text-fg-subtle hover:text-fg" aria-label="Toggle password visibility">
           {show ? <EyeOff size={12} /> : <Eye size={12} />}
@@ -297,7 +297,7 @@ function WebhooksCard() {
   }
 
   const test = async (id: string) => {
-    setTesting(id); setResults((r) => ({ ...r, [id]: { ok: false, msg: 'sendingâ€¦' } }))
+    setTesting(id); setResults((r) => ({ ...r, [id]: { ok: false, msg: 'sending…' } }))
     try {
       const out = await liveApi.testWebhook(id)
       setResults((r) => ({
@@ -331,8 +331,8 @@ function WebhooksCard() {
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-fg-subtle">
                 <span>fires: {w.fireCount}</span>
-                {w.lastCode != null && <span>Â· last HTTP {w.lastCode}</span>}
-                {w.lastFire && <span>Â· {ago(new Date(w.lastFire).getTime())}</span>}
+                {w.lastCode != null && <span>· last HTTP {w.lastCode}</span>}
+                {w.lastFire && <span>· {ago(new Date(w.lastFire).getTime())}</span>}
                 <span className="ml-auto flex flex-none gap-1">
                   <Button size="sm" variant="ghost" disabled={testing === w.id} onClick={() => void test(w.id)}>
                     {testing === w.id ? <Loader2 size={12} className="animate-spin" /> : <Link2 size={12} />} Test
@@ -345,7 +345,7 @@ function WebhooksCard() {
               {results[w.id] && (
                 <div className={cn('mt-2 rounded-md px-2 py-1 text-[10.5px] font-medium',
                   results[w.id].ok ? 'bg-ok/10 text-ok' : 'bg-err/10 text-err')}>
-                  {results[w.id].ok ? 'âœ“ ' : 'âœ— '}{results[w.id].msg}
+                  {results[w.id].ok ? '✓ ' : '✗ '}{results[w.id].msg}
                 </div>
               )}
             </div>
@@ -693,7 +693,7 @@ export function LiveSettings() {
     setBusy(true)
     try {
       await liveApi.createUser(uName.trim(), uEmail.trim(), uRole)
-      pushToast('ok', 'User created', `${uName.trim()} Â· ${uRole}`)
+      pushToast('ok', 'User created', `${uName.trim()} · ${uRole}`)
       setAddOpen(false)
       setUName('')
       setUEmail('')
@@ -709,7 +709,7 @@ export function LiveSettings() {
   const patchUser = async (u: LiveUser, patch: { role?: LiveUser['role']; status?: 'active' | 'disabled' }) => {
     try {
       await liveApi.updateUser(u.id, patch)
-      pushToast('ok', 'User updated', `${u.email} Â· ${patch.role ?? patch.status ?? 'saved'}`)
+      pushToast('ok', 'User updated', `${u.email} · ${patch.role ?? patch.status ?? 'saved'}`)
       await refetch()
     } catch (e) {
       pushToast('err', 'Update failed', e instanceof Error ? e.message : 'unknown error')
@@ -720,11 +720,11 @@ export function LiveSettings() {
     <div>
       <PageHead
         title="Settings"
-        sub={`Signed in as ${session?.name ?? '-'} Â· ${session ? roleLabel(session.role) : 'signed out'} Â· live API identity`}
+        sub={`Signed in as ${session?.name ?? '-'} · ${session ? roleLabel(session.role) : 'signed out'} · live API identity`}
       />
 
       <div className="mb-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
-        <StatCard label="Workspace" value="BLUE lab" sub="tenant Â· Postgres-backed" icon={<ShieldCheck size={13} />} />
+        <StatCard label="Workspace" value="BLUE lab" sub="tenant · Postgres-backed" icon={<ShieldCheck size={13} />} />
         <StatCard label="Users" value={isAdmin ? users.length : '-'} sub={isAdmin ? `${users.filter((u) => u.status === 'active').length} active` : 'admin-only'} icon={<Users size={13} />} />
         <StatCard label="Your role" value={session?.role ?? '-'} sub={session ? roleLabel(session.role) : ''} icon={<UserRound size={13} />} valueClass="capitalize" />
         <StatCard label="Theme" value={theme} sub="persisted to localStorage" icon={<Palette size={13} />} valueClass="capitalize" />
@@ -747,7 +747,7 @@ export function LiveSettings() {
                   { k: 'Email', v: session?.email ?? '-', mono: true },
                   { k: 'Role', v: session ? roleLabel(session.role) : '-' },
                   { k: 'User ID', v: session?.id ?? '-', mono: true },
-                  { k: 'Session', v: 'JWT issued by the Go API Â· role enforced server-side' },
+                  { k: 'Session', v: 'JWT issued by the Go API · role enforced server-side' },
                 ]}
               />
             </div>
@@ -820,8 +820,8 @@ export function LiveSettings() {
             <div className="mt-0.5 text-[11px] text-fg-subtle">Persisted in localStorage and applied on load.</div>
             <div className="mt-3 grid grid-cols-2 gap-2">
               {([
-                { id: 'dark' as const, label: 'Dark', icon: <Moon size={14} />, desc: '#0F1117 base Â· indigo accent' },
-                { id: 'light' as const, label: 'Light', icon: <Sun size={14} />, desc: '#F8FAFC base Â· indigo accent' },
+                { id: 'dark' as const, label: 'Dark', icon: <Moon size={14} />, desc: '#0F1117 base · indigo accent' },
+                { id: 'light' as const, label: 'Light', icon: <Sun size={14} />, desc: '#F8FAFC base · indigo accent' },
               ]).map((t) => (
                 <button
                   key={t.id}
@@ -912,7 +912,7 @@ export function LiveSettings() {
             <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><SlidersHorizontal size={13} /> Live engine behavior</div>
             <div className="mt-2 space-y-1.5 text-[11px] text-fg-muted">
               <div className="flex justify-between border-b border-border/60 py-1"><span>Detection evaluation</span><Mono>every 20s</Mono></div>
-              <div className="flex justify-between border-b border-border/60 py-1"><span>Incident correlation</span><Mono>â‰¥2 open detections</Mono></div>
+              <div className="flex justify-between border-b border-border/60 py-1"><span>Incident correlation</span><Mono>≥2 open detections</Mono></div>
               <div className="flex justify-between border-b border-border/60 py-1"><span>Agent heartbeat</span><Mono>every 15s</Mono></div>
               <div className="flex justify-between py-1"><span>Stale threshold</span><Mono>90s</Mono></div>
             </div>
@@ -940,7 +940,7 @@ export function LiveSettings() {
               {!isAdmin && <span className="text-[10px] text-warn">admin-only management</span>}
               <Button size="sm" variant="primary" disabled={!isAdmin} onClick={() => setAddOpen(true)}><Plus size={11} /> Add user</Button>
             </div>
-            {isLoading && <div className="p-6 text-center text-[11.5px] text-fg-subtle">Loading usersâ€¦</div>}
+            {isLoading && <div className="p-6 text-center text-[11.5px] text-fg-subtle">Loading users…</div>}
             {isError && <div className="p-4 text-[11.5px] text-fg-muted">Live API unreachable: {error instanceof Error ? error.message : 'unknown error'}.</div>}
             {!isAdmin && <div className="p-4 text-[11.5px] text-fg-subtle">Sign in as an administrator to list and manage users.</div>}
             {isAdmin && !isLoading && !isError && (
@@ -958,7 +958,7 @@ export function LiveSettings() {
                       <tr key={u.id} className="border-b border-border/60 last:border-0">
                         <td className="px-2.5 py-2">
                           <div className="text-[11.5px] font-semibold">{u.name}</div>
-                          <Mono className="text-[9.5px] text-fg-subtle">{u.id.slice(0, 8)}â€¦</Mono>
+                          <Mono className="text-[9.5px] text-fg-subtle">{u.id.slice(0, 8)}…</Mono>
                         </td>
                         <td className="px-2.5 py-2"><Mono className="text-[10px] text-fg-muted">{u.email}</Mono></td>
                         <td className="px-2.5 py-2">
@@ -1015,7 +1015,7 @@ export function LiveSettings() {
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setAddOpen(false)}>Cancel</Button>
             <Button variant="primary" disabled={busy || !uName.trim() || !uEmail.includes('@')} onClick={() => void createUser()}>
-              {busy ? 'Creatingâ€¦' : 'Create user'}
+              {busy ? 'Creating…' : 'Create user'}
             </Button>
           </div>
         }
