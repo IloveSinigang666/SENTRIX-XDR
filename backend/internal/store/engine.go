@@ -139,6 +139,34 @@ func (s *Store) IocNetHits(ctx context.Context, watermark time.Time) ([]detect.I
 	return out, rows.Err()
 }
 
+// IocDomainHits matches dns_query events against domain-kind IOCs (exact
+// match or subdomain), mirroring IocNetHits. Title of the produced
+// detection is matched in the NOT EXISTS dedup below.
+func (s *Store) IocDomainHits(ctx context.Context, watermark time.Time) ([]detect.IocHit, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT e.endpoint_id, i.value, i.verdict, i.confidence, e.ts, e.payload
+		FROM events e JOIN iocs i ON i.type = 'domain'
+		  AND (LOWER(e.payload->>'QueryName') = LOWER(i.value)
+		       OR LOWER(e.payload->>'QueryName') LIKE '%.' || LOWER(i.value))
+		WHERE e.type = 'dns_query' AND e.ts > $1
+		  AND NOT EXISTS (SELECT 1 FROM detections d
+		      WHERE d.title = 'IOC match: DNS query'
+		        AND d.endpoint_id = e.endpoint_id AND d.status IN ('new','in_progress'))
+		LIMIT 20`, watermark)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []detect.IocHit
+	for rows.Next() {
+		var h detect.IocHit
+		if err := rows.Scan(&h.EndpointID, &h.Value, &h.Verdict, &h.Confidence, &h.TS, &h.Payload); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
 // RecentEventsByTypes returns the most recent events of the given types
 // across all endpoints (behavioral detectors correlate across the window).
 func (s *Store) RecentEventsByTypes(ctx context.Context, types []string, since time.Time, limit int) ([]detect.EventHit, error) {

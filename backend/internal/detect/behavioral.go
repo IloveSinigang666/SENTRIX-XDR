@@ -113,6 +113,11 @@ const (
 	BuiltinRespawnLoop    = "00000000-0000-0000-0000-00000000a00e"
 	BuiltinResourceHog    = "00000000-0000-0000-0000-00000000a00f"
 	BuiltinProcessHiding  = "00000000-0000-0000-0000-00000000a010"
+	BuiltinRemoteThread   = "00000000-0000-0000-0000-00000000a011"
+	BuiltinProcessAccess  = "00000000-0000-0000-0000-00000000a012"
+	BuiltinImageLoad      = "00000000-0000-0000-0000-00000000a013"
+	BuiltinRegistryRunKey = "00000000-0000-0000-0000-00000000a014"
+	BuiltinFileCanary     = "00000000-0000-0000-0000-00000000a015"
 )
 
 var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
@@ -132,6 +137,11 @@ var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
 	BuiltinRespawnLoop:    {"high", "T1059", "Watchdog respawn loop detected"},
 	BuiltinResourceHog:    {"medium", "T1499", "Suspicious process consuming excessive resources"},
 	BuiltinProcessHiding:  {"critical", "T1014", "Process hidden from a system enumeration API"},
+	BuiltinRemoteThread:   {"critical", "T1055", "Remote thread created in another process"},
+	BuiltinProcessAccess:  {"critical", "T1003", "Cross-process memory access"},
+	BuiltinImageLoad:      {"high", "T1055.001", "System process loaded a DLL from a user-writable path"},
+	BuiltinRegistryRunKey: {"high", "T1547.001", "Registry Run-key persistence"},
+	BuiltinFileCanary:     {"high", "T1486", "Mass file writes (ransomware canary)"},
 }
 
 // user-writable path fragments (lowercase) - classic dropper locations
@@ -173,7 +183,9 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	}
 
 	hits, err := e.st.RecentEventsByTypes(ctx,
-		[]string{"process_create", "net_connect", "logon_failed", "service_installed", "host_metrics", "process_exit", "process_hiding"},
+		[]string{"process_create", "net_connect", "logon_failed", "service_installed", "host_metrics",
+			"process_exit", "process_hiding", "remote_thread", "process_access", "image_load",
+			"registry_event", "file_write"},
 		time.Now().Add(-behavioralWindow), 1500)
 	if err != nil {
 		return err
@@ -187,6 +199,7 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	excl := buildExclusionMatcher(exs)
 
 	var procs, conns, failedLogons, serviceInstalls, hostMetrics, procExits, hiding []EventHit
+	var remoteThreads, procAccess, imageLoads, registryEvents, fileWrites []EventHit
 	for _, h := range hits {
 		if h.EndpointID == "" || len(h.Payload) == 0 {
 			continue
@@ -209,6 +222,16 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			procExits = append(procExits, h)
 		case "process_hiding":
 			hiding = append(hiding, h)
+		case "remote_thread":
+			remoteThreads = append(remoteThreads, h)
+		case "process_access":
+			procAccess = append(procAccess, h)
+		case "image_load":
+			imageLoads = append(imageLoads, h)
+		case "registry_event":
+			registryEvents = append(registryEvents, h)
+		case "file_write":
+			fileWrites = append(fileWrites, h)
 		}
 	}
 
@@ -279,6 +302,26 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			}
 		case BuiltinProcessHiding:
 			if err := e.detProcessHiding(ctx, hiding, excl); err != nil {
+				return err
+			}
+		case BuiltinRemoteThread:
+			if err := e.detRemoteThread(ctx, remoteThreads, excl); err != nil {
+				return err
+			}
+		case BuiltinProcessAccess:
+			if err := e.detProcessAccess(ctx, procAccess, excl); err != nil {
+				return err
+			}
+		case BuiltinImageLoad:
+			if err := e.detImageLoad(ctx, imageLoads, excl); err != nil {
+				return err
+			}
+		case BuiltinRegistryRunKey:
+			if err := e.detRegistryRunKey(ctx, registryEvents, excl); err != nil {
+				return err
+			}
+		case BuiltinFileCanary:
+			if err := e.detFileCanary(ctx, fileWrites, excl); err != nil {
 				return err
 			}
 		}
@@ -1645,6 +1688,421 @@ func (e *Engine) detProcessHiding(ctx context.Context, hiding []EventHit, excl *
 		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
 		log.Printf("detect: %s - %s (pid %s) hidden from %s", meta.title, baseName(image), pid, hiddenFrom)
 		fired[dedupKey] = true
+	}
+	return nil
+}
+
+/* ---- Sysmon-backed detectors (F1-F5). The collector passes Sysmon's own
+   EventData field names straight into the payload, so these read
+   SourceImage/TargetImage/ImageLoaded/TargetObject/GrantedAccess/etc. ---- */
+
+// systemCriticalImages: a remote thread or memory access into one of these is
+// credential dumping or injection, essentially never legitimate tooling.
+var systemCriticalImages = map[string]bool{
+	"lsass.exe": true, "csrss.exe": true, "smss.exe": true,
+	"winlogon.exe": true, "services.exe": true, "wininit.exe": true,
+}
+
+// parseGrantedAccess parses Sysmon's GrantedAccess string (usually hex
+// without a prefix, sometimes with 0x, some builds decimal).
+func parseGrantedAccess(s string) uint32 {
+	s = strings.TrimSpace(strings.ToLower(s))
+	s = strings.TrimPrefix(s, "0x")
+	if n, err := strconv.ParseUint(s, 16, 32); err == nil {
+		return uint32(n)
+	}
+	if n, err := strconv.ParseUint(s, 10, 32); err == nil {
+		return uint32(n)
+	}
+	return 0
+}
+
+// processAccessSuspicious: VM_WRITE (0x20), VM_READ (0x10) or
+// CREATE_THREAD (0x2) - the access rights injection and dumping need.
+func processAccessSuspicious(mask uint32) bool {
+	return mask&0x20 != 0 || mask&0x10 != 0 || mask&0x2 != 0
+}
+
+// detRemoteThread (F1): a thread created in a process the source does not
+// belong to - THE code-injection signal. Fired when the source is a
+// user-path binary, or when the victim is a system-critical process.
+func (e *Engine) detRemoteThread(ctx context.Context, hits []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinRemoteThread]
+	fired := map[string]bool{}
+	for _, h := range hits {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		source := strField(m, "SourceImage")
+		victim := strField(m, "TargetImage")
+		if source == "" || victim == "" || strings.EqualFold(source, victim) {
+			continue
+		}
+		srcUserPath := inUserWritablePath(source)
+		victimCritical := systemCriticalImages[strings.ToLower(baseName(victim))]
+		if !srcUserPath && !victimCritical {
+			continue
+		}
+		if excl != nil && excl.matchesImage(source, "") {
+			continue
+		}
+		dedupKey := h.EndpointID + "|" + victim + "|" + source
+		if fired[dedupKey] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinRemoteThread, h.EndpointID, victim)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"source":     source,
+			"victim":     victim,
+			"startFunc":  strField(m, "StartFunction"),
+			"startMod":   strField(m, "StartModule"),
+			"observedAt": h.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinRemoteThread),
+			EndpointID: h.EndpointID,
+			Subject:    victim,
+			Sev:        meta.sev,
+			Confidence: 80,
+			Title:      meta.title,
+			Description: fmt.Sprintf(
+				"%s started a thread inside %s - remote thread creation is the classic DLL/code injection technique%s.",
+				baseName(source), baseName(victim),
+				map[bool]string{true: " into a system-critical process", false: ""}[victimCritical]),
+			Evidence: evidence,
+			Mitre:    meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinRemoteThread); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s -> %s", meta.title, baseName(source), baseName(victim))
+		fired[dedupKey] = true
+	}
+	return nil
+}
+
+// detProcessAccess (F2): a user-path process opened another process with
+// VM_READ/VM_WRITE/CREATE_THREAD rights, or anything opened a
+// system-critical process (lsass) with those rights from outside System32.
+func (e *Engine) detProcessAccess(ctx context.Context, hits []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinProcessAccess]
+	fired := map[string]bool{}
+	for _, h := range hits {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		source := strField(m, "SourceImage")
+		victim := strField(m, "TargetImage")
+		if source == "" || victim == "" || strings.EqualFold(source, victim) {
+			continue
+		}
+		mask := parseGrantedAccess(strField(m, "GrantedAccess", "grantedAccess"))
+		if !processAccessSuspicious(mask) {
+			continue
+		}
+		srcUserPath := inUserWritablePath(source)
+		victimCritical := systemCriticalImages[strings.ToLower(baseName(victim))]
+		inWindowsDir := strings.Contains(strings.ToLower(source), "\\windows\\")
+		if !srcUserPath && !(victimCritical && !inWindowsDir) {
+			continue
+		}
+		if excl != nil && excl.matchesImage(source, "") {
+			continue
+		}
+		dedupKey := h.EndpointID + "|" + victim + "|" + source
+		if fired[dedupKey] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinProcessAccess, h.EndpointID, victim)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		rights := []string{}
+		if mask&0x10 != 0 {
+			rights = append(rights, "VM_READ")
+		}
+		if mask&0x20 != 0 {
+			rights = append(rights, "VM_WRITE")
+		}
+		if mask&0x2 != 0 {
+			rights = append(rights, "CREATE_THREAD")
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"source":        source,
+			"victim":        victim,
+			"grantedAccess": fmt.Sprintf("0x%x", mask),
+			"rights":        rights,
+			"observedAt":    h.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinProcessAccess),
+			EndpointID: h.EndpointID,
+			Subject:    victim,
+			Sev:        meta.sev,
+			Confidence: 75,
+			Title:      meta.title,
+			Description: fmt.Sprintf(
+				"%s opened %s with %s - cross-process memory access is how credentials are dumped and code is injected.",
+				baseName(source), baseName(victim), strings.Join(rights, "|")),
+			Evidence: evidence,
+			Mitre:    meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinProcessAccess); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s -> %s (0x%x)", meta.title, baseName(source), baseName(victim), mask)
+		fired[dedupKey] = true
+	}
+	return nil
+}
+
+// detImageLoad (F3): a system-critical process loaded a DLL from a
+// user-writable path - DLL side-loading / hijacking of a system binary.
+func (e *Engine) detImageLoad(ctx context.Context, hits []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinImageLoad]
+	fired := map[string]bool{}
+	for _, h := range hits {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		loader := strField(m, "Image")
+		dll := strField(m, "ImageLoaded")
+		if loader == "" || dll == "" {
+			continue
+		}
+		if !systemProcessNames[strings.ToLower(baseName(loader))] {
+			continue
+		}
+		if !inUserWritablePath(dll) {
+			continue
+		}
+		if excl != nil && excl.matchesImage(dll, strField(m, "Hashes", "Hash")) {
+			continue
+		}
+		dedupKey := h.EndpointID + "|" + dll
+		if fired[dedupKey] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinImageLoad, h.EndpointID, dll)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"loader":     loader,
+			"dll":        dll,
+			"signed":     strField(m, "Signature"),
+			"observedAt": h.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinImageLoad),
+			EndpointID: h.EndpointID,
+			Subject:    dll,
+			Sev:        meta.sev,
+			Confidence: 75,
+			Title:      meta.title,
+			Description: fmt.Sprintf(
+				"%s loaded %s from a user-writable path - a system binary is running attacker-controlled code (DLL side-loading).",
+				baseName(loader), dll),
+			Evidence: evidence,
+			Mitre:    meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinImageLoad); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s loaded %s", meta.title, baseName(loader), dll)
+		fired[dedupKey] = true
+	}
+	return nil
+}
+
+// detRegistryRunKey (F4): a user-path process wrote a Run/RunOnce value -
+// the most common persistence location.
+func (e *Engine) detRegistryRunKey(ctx context.Context, hits []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinRegistryRunKey]
+	fired := map[string]bool{}
+	for _, h := range hits {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		target := strField(m, "TargetObject")
+		if target == "" {
+			continue
+		}
+		lo := strings.ToLower(target)
+		if !strings.Contains(lo, "\\currentversion\\run") && !strings.Contains(lo, "\\currentversion\\runonce") {
+			continue
+		}
+		// deletions are cleanup, not persistence
+		if evType := strings.ToLower(strField(m, "EventType")); strings.HasPrefix(evType, "delete") {
+			continue
+		}
+		writer := strField(m, "Image")
+		if writer == "" || !inUserWritablePath(writer) {
+			continue
+		}
+		if excl != nil && excl.matchesImage(writer, "") {
+			continue
+		}
+		dedupKey := h.EndpointID + "|" + target
+		if fired[dedupKey] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinRegistryRunKey, h.EndpointID, target)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"writer":      writer,
+			"target":      target,
+			"details":     strField(m, "Details"),
+			"eventType":   strField(m, "EventType"),
+			"observedAt":  h.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinRegistryRunKey),
+			EndpointID: h.EndpointID,
+			Subject:    target,
+			Sev:        meta.sev,
+			Confidence: 80,
+			Title:      meta.title,
+			Description: fmt.Sprintf(
+				"%s wrote the registry value %s - Run keys re-launch the payload at every sign-in (persistence).",
+				baseName(writer), target),
+			Evidence: evidence,
+			Mitre:    meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinRegistryRunKey); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s wrote %s", meta.title, baseName(writer), target)
+		fired[dedupKey] = true
+	}
+	return nil
+}
+
+// userDirMarkers: file-write canary locations (ransomware staging areas).
+var userDirMarkers = []string{
+	"\\downloads\\", "\\appdata\\", "\\documents\\", "\\desktop\\", "\\temp\\", "\\public\\",
+}
+
+// detFileCanary (F5): one process writing 50+ files under user folders in a
+// 60 second window - encrypting malware or a mass dropper.
+func (e *Engine) detFileCanary(ctx context.Context, hits []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinFileCanary]
+	type writerKey struct{ ep, image string }
+	// group writes by endpoint+image, oldest-first (RecentEventsByTypes order)
+	counts := map[writerKey]int{}
+	examples := map[writerKey]string{}
+	firstTS := map[writerKey]time.Time{}
+	fired := map[writerKey]bool{}
+	for _, h := range hits {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		image := strField(m, "Image")
+		file := strField(m, "TargetFilename")
+		if image == "" || file == "" {
+			continue
+		}
+		lo := strings.ToLower(file)
+		inUserDir := false
+		for _, marker := range userDirMarkers {
+			if strings.Contains(lo, marker) {
+				inUserDir = true
+				break
+			}
+		}
+		if !inUserDir {
+			continue
+		}
+		if excl != nil && excl.matchesImage(image, "") {
+			continue
+		}
+		k := writerKey{h.EndpointID, image}
+		if firstTS[k].IsZero() || h.TS.Before(firstTS[k]) {
+			firstTS[k] = h.TS
+		}
+		counts[k]++
+		if len(examples[k]) < 3 {
+			examples[k] = file
+		}
+	}
+	for k, n := range counts {
+		if n < 50 || fired[k] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinFileCanary, k.ep, k.image)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"process":    k.image,
+			"files":      n,
+			"windowSec":  60,
+			"example":    examples[k],
+			"firstWrite": firstTS[k].UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinFileCanary),
+			EndpointID: k.ep,
+			Subject:    k.image,
+			Sev:        meta.sev,
+			Confidence: 85,
+			Title:      meta.title,
+			Description: fmt.Sprintf(
+				"%s wrote %d files under user folders within 60 seconds - mass encryption or a dropper staging payloads. Isolate and check backup integrity.",
+				baseName(k.image), n),
+			Evidence: evidence,
+			Mitre:    meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinFileCanary); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": k.ep, "sev": meta.sev})
+		log.Printf("detect: %s - %s (%d files)", meta.title, baseName(k.image), n)
+		fired[k] = true
 	}
 	return nil
 }

@@ -54,9 +54,20 @@ func main() {
 		log.Fatalf("seed users: %v", err)
 	}
 
+	server := api.New(cfg, st)
+	// Settings-managed API token (machine integrations, e.g. SOAR): provision
+	// the service account so the token maps to a real RBAC user.
+	if cfg.APIToken != "" {
+		if err := server.EnsureServiceUser(ctx); err != nil {
+			log.Fatalf("provision service user: %v", err)
+		}
+		server.SetAPIToken(cfg.APIToken)
+		log.Printf("API token auth enabled for %s", api.ServiceUserEmail)
+	}
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           api.New(cfg, st).Routes(),
+		Handler:           server.Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

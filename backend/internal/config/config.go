@@ -12,6 +12,7 @@ type Config struct {
 	DatabaseURL string // Postgres connection string
 	JWTSecret   string // HMAC secret for user sessions
 	IngestToken string // service token for the synthetic event generator
+	APIToken    string // settings-managed API token for machine integrations (SOAR); empty = disabled
 	FrontendURL string // allowed CORS origin
 }
 
@@ -21,6 +22,7 @@ func Load() Config {
 		DatabaseURL: env("AEGIS_DATABASE_URL", "postgres://edr:edr@localhost:5432/edr"),
 		JWTSecret:   env("AEGIS_JWT_SECRET", "dev-only-insecure-secret-change-me"),
 		IngestToken: env("AEGIS_INGEST_TOKEN", "dev-only-ingest-token"),
+		APIToken:    os.Getenv("AEGIS_API_TOKEN"), // opt-in: machine integrations present a bare bearer
 		FrontendURL: env("AEGIS_FRONTEND_URL", "http://localhost:5173"),
 	}
 }

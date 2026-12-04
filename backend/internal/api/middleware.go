@@ -84,6 +84,12 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			writeErr(w, http.StatusUnauthorized, "missing bearer token")
 			return
 		}
+		// Settings-managed API token (machine integrations, e.g. SOAR):
+		// authenticates as the dedicated service account, RBAC unchanged.
+		if u, ok := s.userForAPIToken(r.Context(), token); ok {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxUser, u)))
+			return
+		}
 		u, err := s.parseJWT(token)
 		if err != nil {
 			writeErr(w, http.StatusUnauthorized, "invalid or expired session")

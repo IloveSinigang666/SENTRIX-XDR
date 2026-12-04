@@ -200,6 +200,14 @@ func runCore(ctx context.Context, opts coreOptions) error {
 
 	local.SetCredentialUser(endpoint.ID, user.Email)
 
+	// Settings-managed API token (machine integrations): arm the shared
+	// middleware from the DPAPI-protected setting at boot.
+	local.EnsureServiceUser = server.EnsureServiceUser
+	local.SetAPIToken = server.SetAPIToken
+	if err := local.InitAPIToken(ctx); err != nil {
+		log.Printf("api token init: %v", err)
+	}
+
 	srv, err := pipe.Listen(opts.pipeName, bridge.HTTP(local, bearer))
 	if err != nil {
 		return fmt.Errorf("pipe listen: %w", err)

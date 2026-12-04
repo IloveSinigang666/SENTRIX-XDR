@@ -27,8 +27,9 @@ func ServiceFromCtx(ctx context.Context) (bool, bool) {
 }
 
 type Server struct {
-	cfg   config.Config
-	store Store
+	cfg      config.Config
+	store    Store
+	apiToken apiTokenGuard // settings-managed API token (machine integrations)
 	// Executor, when set, performs approved response actions for real (the
 	// desktop service). The lab deployment leaves it nil - simulated stepper.
 	Executor respond.Executor

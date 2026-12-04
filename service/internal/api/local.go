@@ -48,6 +48,11 @@ type Local struct {
 	// credUserID + credEmail identify the local user for the API credential.
 	credUserID string
 	credEmail  string
+
+	// API-token hooks into the shared lab server (settings-managed machine
+	// token; nil hooks degrade to 501 like the vault operations).
+	EnsureServiceUser func(ctx context.Context) error
+	SetAPIToken       func(token string)
 }
 
 // SetCredentialUser wires the local user identity used for the API credential.
@@ -82,6 +87,12 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case path == "/api/credential/rotate" && r.Method == http.MethodPost:
 		l.credentialRotate(w, r)
+		return
+	case path == "/api/token" && r.Method == http.MethodGet:
+		l.tokenGet(w, r)
+		return
+	case path == "/api/token/rotate" && r.Method == http.MethodPost:
+		l.tokenRotate(w, r)
 		return
 	case path == "/api/data/purge-findings" && r.Method == http.MethodPost:
 		l.purgeFindings(w, r)

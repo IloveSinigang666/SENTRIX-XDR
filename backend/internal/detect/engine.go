@@ -127,6 +127,7 @@ type EngineStore interface {
 	MatchEvents(ctx context.Context, q MatchQuery) ([]EventHit, error)
 	ThresholdBursts(ctx context.Context, q ThresholdQuery) ([]EndpointCount, error)
 	IocNetHits(ctx context.Context, watermark time.Time) ([]IocHit, error)
+	IocDomainHits(ctx context.Context, watermark time.Time) ([]IocHit, error)
 	RecentEventsByTypes(ctx context.Context, types []string, since time.Time, limit int) ([]EventHit, error)
 	Exclusions(ctx context.Context) ([]Exclusion, error)
 	HasOpenDetection(ctx context.Context, ruleID, endpointID, subject string) (bool, error)
@@ -179,6 +180,9 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 		return fmt.Errorf("behavioral: %w", err)
 	}
 	if err := e.matchIocs(ctx); err != nil {
+		return err
+	}
+	if err := e.matchIocDomains(ctx); err != nil {
 		return fmt.Errorf("iocs: %w", err)
 	}
 	if created, joined, err := e.st.CorrelateDetections(ctx); err != nil {
@@ -401,6 +405,38 @@ func (e *Engine) matchIocs(ctx context.Context) error {
 		}
 		e.fired = append(e.fired, map[string]any{"id": detID, "title": "IOC match: outbound connection", "endpoint": h.EndpointID, "sev": "critical"})
 		log.Printf("detect: IOC %s contacted by %s", h.Value, h.EndpointID)
+	}
+	return nil
+}
+
+// matchIocDomains: DNS queries against domain-kind IOCs (F6). A resolved or
+// queried domain on the IOC list is beaconing regardless of what the
+// connection looked like afterwards.
+func (e *Engine) matchIocDomains(ctx context.Context) error {
+	hits, err := e.st.IocDomainHits(ctx, e.watermark)
+	if err != nil {
+		return err
+	}
+	for _, h := range hits {
+		evidence, _ := json.Marshal([]map[string]any{{
+			"ioc":     h.Value,
+			"verdict": h.Verdict,
+			"event":   json.RawMessage(h.Payload),
+		}})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			EndpointID:  h.EndpointID,
+			Sev:         "critical",
+			Confidence:  h.Confidence,
+			Title:       "IOC match: DNS query",
+			Description: "Queried " + h.Value + " (verdict " + h.Verdict + ")",
+			Evidence:    evidence,
+			Mitre:       "T1071",
+		})
+		if err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": "IOC match: DNS query", "endpoint": h.EndpointID, "sev": "critical"})
+		log.Printf("detect: IOC domain %s queried by %s", h.Value, h.EndpointID)
 	}
 	return nil
 }
