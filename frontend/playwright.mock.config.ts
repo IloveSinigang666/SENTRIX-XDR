@@ -4,6 +4,9 @@ import { defineConfig, devices } from '@playwright/test'
    Used when Docker Desktop is stopped; delete after use. */
 export default defineConfig({
   testDir: './tests',
+  // live-api.spec.ts needs the Postgres-backed lab backend (docker compose);
+  // the other specs exercise the mock demo mode that ships with the build.
+  testIgnore: /live-api\.spec\.ts/,
   timeout: 180_000,
   fullyParallel: false,
   workers: 1,
