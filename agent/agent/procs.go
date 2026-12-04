@@ -414,6 +414,9 @@ type ProcTracker struct {
 	// still name a parent that exited since the last scan. Bounded FIFO.
 	memory   map[uint32]string
 	memOrder []uint32
+	// hidingPending tracks pids whose visibility disagrees between Toolhelp32
+	// and NtQuerySystemInformation (dual-source rootkit check, hidden.go).
+	hidingPending map[uint32]*hidingSample
 	// FullEvery re-reports the whole process table every N scans so the server
 	// can rebuild a current view and drop processes that have exited.
 	FullEvery int
@@ -536,6 +539,9 @@ func (t *ProcTracker) Scan() []InEvent {
 		})
 	}
 	t.lastScan = now
+
+	// dual-source rootkit check: pids the two enumeration APIs disagree on
+	events = append(events, t.checkHidden(current, now)...)
 
 	t.seen = current
 	return events

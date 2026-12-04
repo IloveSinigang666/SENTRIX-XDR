@@ -6,7 +6,7 @@ playwright-report/
 blob-report/
 
 # Go
-server/bin/
+backend/bin/
 agent/bin/
 *.exe
 *.test

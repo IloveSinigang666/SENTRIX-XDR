@@ -112,6 +112,7 @@ const (
 	BuiltinEvasionExit    = "00000000-0000-0000-0000-00000000a00d"
 	BuiltinRespawnLoop    = "00000000-0000-0000-0000-00000000a00e"
 	BuiltinResourceHog    = "00000000-0000-0000-0000-00000000a00f"
+	BuiltinProcessHiding  = "00000000-0000-0000-0000-00000000a010"
 )
 
 var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
@@ -130,6 +131,7 @@ var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
 	BuiltinEvasionExit:    {"critical", "T1562.001", "Process hides when Task Manager opens"},
 	BuiltinRespawnLoop:    {"high", "T1059", "Watchdog respawn loop detected"},
 	BuiltinResourceHog:    {"medium", "T1499", "Suspicious process consuming excessive resources"},
+	BuiltinProcessHiding:  {"critical", "T1014", "Process hidden from a system enumeration API"},
 }
 
 // user-writable path fragments (lowercase) - classic dropper locations
@@ -171,7 +173,7 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	}
 
 	hits, err := e.st.RecentEventsByTypes(ctx,
-		[]string{"process_create", "net_connect", "logon_failed", "service_installed", "host_metrics", "process_exit"},
+		[]string{"process_create", "net_connect", "logon_failed", "service_installed", "host_metrics", "process_exit", "process_hiding"},
 		time.Now().Add(-behavioralWindow), 1500)
 	if err != nil {
 		return err
@@ -184,7 +186,7 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	}
 	excl := buildExclusionMatcher(exs)
 
-	var procs, conns, failedLogons, serviceInstalls, hostMetrics, procExits []EventHit
+	var procs, conns, failedLogons, serviceInstalls, hostMetrics, procExits, hiding []EventHit
 	for _, h := range hits {
 		if h.EndpointID == "" || len(h.Payload) == 0 {
 			continue
@@ -205,6 +207,8 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			hostMetrics = append(hostMetrics, h)
 		case "process_exit":
 			procExits = append(procExits, h)
+		case "process_hiding":
+			hiding = append(hiding, h)
 		}
 	}
 
@@ -271,6 +275,10 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			}
 		case BuiltinResourceHog:
 			if err := e.detResourceHog(ctx, procs, excl); err != nil {
+				return err
+			}
+		case BuiltinProcessHiding:
+			if err := e.detProcessHiding(ctx, hiding, excl); err != nil {
 				return err
 			}
 		}
@@ -1571,4 +1579,72 @@ func baseName(path string) string {
 		}
 	}
 	return path
+}
+
+// detProcessHiding: the agent compares Toolhelp32 against
+// NtQuerySystemInformation every scan; a pid visible to one API but missing
+// from the other for two consecutive scans is hiding from user-mode
+// inspection (API-hooking rootkit). The comparison itself happens in the
+// collector - here we turn confirmed discrepancies into critical detections.
+func (e *Engine) detProcessHiding(ctx context.Context, hiding []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinProcessHiding]
+	fired := map[string]bool{}
+	for _, h := range hiding {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		pid := pidField(m, "Pid")
+		image := strField(m, "Image", "image")
+		if image == "" {
+			continue
+		}
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
+		hiddenFrom := strField(m, "HiddenFrom", "hiddenFrom")
+		if hiddenFrom == "" {
+			hiddenFrom = "unknown API"
+		}
+		dedupKey := h.EndpointID + "|" + pid + "|" + image
+		if fired[dedupKey] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinProcessHiding, h.EndpointID, image)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"process":    map[string]any{"pid": pid, "image": image},
+			"hiddenFrom": hiddenFrom,
+			"firstSeen":  strField(m, "FirstSeen", "firstSeen"),
+			"observedAt": h.TS.UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinProcessHiding),
+			EndpointID: h.EndpointID,
+			Subject:    image,
+			Sev:        meta.sev,
+			Confidence: 70,
+			Title:      meta.title,
+			Description: fmt.Sprintf(
+				"%s (pid %s) is visible to one system process enumeration API but missing from another (%s) for two consecutive scans - it is hiding from user-mode inspection, a rootkit or evasion technique. Consider an offline scan.",
+				baseName(image), pid, hiddenFrom),
+			Evidence: evidence,
+			Mitre:    meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinProcessHiding); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": h.EndpointID, "sev": meta.sev})
+		log.Printf("detect: %s - %s (pid %s) hidden from %s", meta.title, baseName(image), pid, hiddenFrom)
+		fired[dedupKey] = true
+	}
+	return nil
 }
