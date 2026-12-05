@@ -218,6 +218,79 @@ func ExtractEntityKeys(eventType string, payload []byte) []string {
 	return keys
 }
 
+// EntityKeysFromEvidence extracts entity keys from a detection's evidence
+// payload, recursing into nested objects and arrays (evidence shapes vary by
+// detector). Used by the cross-endpoint correlator to link detections that
+// touch the same user/IP/domain.
+func EntityKeysFromEvidence(evidence []byte) []string {
+	var v any
+	if json.Unmarshal(evidence, &v) != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	add := func(kind, val string) {
+		val = strings.TrimSpace(val)
+		if val == "" || seen[kind+":"+strings.ToLower(val)] {
+			return
+		}
+		seen[kind+":"+strings.ToLower(val)] = true
+	}
+	var walk func(node any)
+	walk = func(node any) {
+		switch x := node.(type) {
+		case map[string]any:
+			for k, val := range x {
+				if s, ok := val.(string); ok {
+					switch strings.ToLower(k) {
+					case "user", "subjectusername", "targetusername", "targetaccount", "actor":
+						add("user", s)
+					case "destinationip", "sourceip", "ioc":
+						if netLike(s) {
+							add("ip", s)
+						}
+					case "queryname", "destinationhostname", "domain":
+						add("domain", strings.TrimSuffix(strings.ToLower(s), "."))
+					}
+				}
+				walk(val)
+			}
+		case []any:
+			for _, item := range x {
+				walk(item)
+			}
+		}
+	}
+	walk(v)
+	keys := make([]string, 0, len(seen))
+	for k := range seen {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
+// netLike filters evidence values that look like IPs (ioc entries may be
+// domains or hashes too - only IPs become ip: entities here).
+func netLike(s string) bool {
+	if s == "" || s == "127.0.0.1" || s == "::1" || s == "0.0.0.0" {
+		return false
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) != 4 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" {
+			return false
+		}
+		for _, r := range p {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func first(m map[string]any, keys ...string) string {
 	for _, k := range keys {
 		if v, ok := m[k]; ok {

@@ -138,6 +138,7 @@ type EngineStore interface {
 	BumpRuleHits(ctx context.Context, ruleID string) error
 	RescoreRisk(ctx context.Context) error
 	CorrelateDetections(ctx context.Context) (created, joined int, err error)
+	CorrelateEntities(ctx context.Context) (created, joined int, err error)
 	NotifyWebhooks(ctx context.Context, kind string, payload any)
 }
 
@@ -191,6 +192,11 @@ func (e *Engine) RunOnce(ctx context.Context) error {
 		return fmt.Errorf("correlate: %w", err)
 	} else if created > 0 || joined > 0 {
 		log.Printf("detect: correlation created %d, joined %d incident(s)", created, joined)
+	}
+	if created, joined, err := e.st.CorrelateEntities(ctx); err != nil {
+		return fmt.Errorf("entity correlate: %w", err)
+	} else if created > 0 || joined > 0 {
+		log.Printf("detect: entity correlation created %d, joined %d incident(s)", created, joined)
 	}
 	e.flushWebhooks(ctx)
 	if err := e.st.RescoreRisk(ctx); err != nil {
