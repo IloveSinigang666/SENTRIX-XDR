@@ -15,7 +15,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -175,6 +177,7 @@ const (
 	BuiltinServiceStopped = "00000000-0000-0000-0000-00000000a018"
 	BuiltinSysmonState    = "00000000-0000-0000-0000-00000000a019"
 	BuiltinLogCleared     = "00000000-0000-0000-0000-00000000a01a"
+	BuiltinBeaconing      = "00000000-0000-0000-0000-00000000a01b"
 )
 
 var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
@@ -203,6 +206,7 @@ var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
 	BuiltinServiceStopped: {"high", "T1562.001", "Security service was stopped or crashed"},
 	BuiltinSysmonState:    {"high", "T1562.001", "Sysmon was stopped or reconfigured"},
 	BuiltinLogCleared:     {"high", "T1070.001", "Security log was cleared"},
+	BuiltinBeaconing:      {"high", "T1071", "C2 beaconing pattern"},
 }
 
 // user-writable path fragments (lowercase) - classic dropper locations
@@ -431,6 +435,10 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			}
 		case BuiltinLogCleared:
 			if err := e.detLogCleared(ctx, auditCleared); err != nil {
+				return err
+			}
+		case BuiltinBeaconing:
+			if err := e.detBeaconing(ctx, conns, excl); err != nil {
 				return err
 			}
 		}
@@ -1288,7 +1296,7 @@ func (e *Engine) detFastCallout(ctx context.Context, procs []EventHit, conns []E
 	starts := map[string]map[string]struct {
 		start  time.Time
 		image  string
-		firedB bool
+		fired bool
 	}{} // endpointID -> pid -> info
 	for _, p := range procs {
 		var m map[string]any
@@ -1315,14 +1323,14 @@ func (e *Engine) detFastCallout(ctx context.Context, procs []EventHit, conns []E
 			starts[p.EndpointID] = map[string]struct {
 				start  time.Time
 				image  string
-				firedB bool
+				fired bool
 			}{}
 		}
 		if _, seen := starts[p.EndpointID][pid]; !seen {
 			starts[p.EndpointID][pid] = struct {
 				start  time.Time
 				image  string
-				firedB bool
+				fired bool
 			}{st, image, false}
 		}
 	}
@@ -1335,7 +1343,7 @@ func (e *Engine) detFastCallout(ctx context.Context, procs []EventHit, conns []E
 		}
 		pid := pidField(m, "Pid", "ProcessId", "pid")
 		proc, ok := starts[c.EndpointID][pid]
-		if !ok || proc.firedB {
+		if !ok || proc.fired {
 			continue
 		}
 		// first connection within 60s of start
@@ -2466,3 +2474,131 @@ func (e *Engine) detLogCleared(ctx context.Context, hits []EventHit) error {
 	}
 	return nil
 }
+
+/* ---- network-domain detectors (Phase 2): traffic-pattern analysis over
+   connection telemetry. These are the first detectors that do not care
+   WHICH source produced the flows - endpoint agent, network sensor or a
+   SOAR-pushed feed all land as net_connect events. ---- */
+
+// beaconParams: what separates C2 beaconing from a chatty browser.
+const (
+	beaconMinConnections = 6          // flows to one destination inside the window
+	beaconMaxJitterRatio = 0.25       // stddev/mean of inter-arrival gaps (browser traffic is bursty)
+	beaconMaxMeanGapSec  = 15 * 60    // heartbeat interval must be minutes, not milliseconds
+	beaconMinMeanGapSec  = 3          // sub-3s periodicity is a download, not a beacon
+)
+
+// detBeaconing: repeated outbound connections to ONE destination with a
+// low-jitter periodic cadence - the signature of implanted C2 heartbeats
+// (and of push-notification apps, which the trusted-publisher layer exempts).
+func (e *Engine) detBeaconing(ctx context.Context, conns []EventHit, excl *exclusionMatcher) error {
+	meta := behavioralRuleMeta[BuiltinBeaconing]
+	fired := map[string]bool{}
+	// dst key -> sorted event times + one sample image
+	type dstKey struct{ ep, dst string }
+	times := map[dstKey][]time.Time{}
+	images := map[dstKey]string{}
+	for _, h := range conns {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		dstIP := strField(m, "DestinationIp")
+		if dstIP == "" {
+			continue
+		}
+		dst := dstIP
+		if port := strField(m, "DestinationPort"); port != "" {
+			dst += ":" + port
+		}
+		image := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
+			continue
+		}
+		key := dstKey{h.EndpointID, strings.ToLower(dst)}
+		times[key] = append(times[key], h.TS)
+		if images[key] == "" && image != "" {
+			images[key] = image
+		}
+	}
+	for key, ts := range times {
+		if len(ts) < beaconMinConnections {
+			continue
+		}
+		sort.Slice(ts, func(i, j int) bool { return ts[i].Before(ts[j]) })
+		gaps := make([]float64, 0, len(ts)-1)
+		for i := 1; i < len(ts); i++ {
+			gaps = append(gaps, ts[i].Sub(ts[i-1]).Seconds())
+		}
+		mean := 0.0
+		for _, g := range gaps {
+			mean += g
+		}
+		mean /= float64(len(gaps))
+		if mean < beaconMinMeanGapSec || mean > beaconMaxMeanGapSec {
+			continue
+		}
+		variance := 0.0
+		for _, g := range gaps {
+			d := g - mean
+			variance += d * d
+		}
+		variance /= float64(len(gaps))
+		jitter := math.Sqrt(variance) / mean
+		if jitter > beaconMaxJitterRatio {
+			continue
+		}
+		image := images[key]
+		if excl != nil && excl.matchesImage(image, "") {
+			continue
+		}
+		dedup := key.ep + "|" + key.dst
+		if fired[dedup] {
+			continue
+		}
+		has, err := e.st.HasOpenDetection(ctx, BuiltinBeaconing, key.ep, key.dst)
+		if err != nil {
+			return err
+		}
+		if has {
+			fired[dedup] = true
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"destination":   key.dst,
+			"process":       image,
+			"connections":   len(ts),
+			"meanGapSec":    mean,
+			"jitterRatio":   jitter,
+			"windowMin":     30,
+			"firstSeen":     ts[0].UTC().Format(time.RFC3339),
+			"lastSeen":      ts[len(ts)-1].UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinBeaconing),
+			EndpointID: key.ep,
+			Subject:    key.dst,
+			Sev:        meta.sev,
+			Confidence: 80,
+			Title:      meta.title,
+			Description: fmt.Sprintf(
+				"%s connected to %s %d times with a steady %.0fs cadence (jitter %.0f%%) - implanted beacon heartbeats look exactly like this. Check the destination's reputation and consider isolation.",
+				baseName(image), key.dst, len(ts), mean, jitter*100),
+			Evidence: evidence,
+			Mitre:    meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinBeaconing); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": key.ep, "sev": meta.sev})
+		log.Printf("detect: %s - %s -> %s (%d conns, %.0fs, jitter %.0f%%)",
+			meta.title, baseName(image), key.dst, len(ts), mean, jitter*100)
+		fired[dedup] = true
+	}
+	return nil
+}
+
+
