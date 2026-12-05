@@ -100,6 +100,15 @@ func tail(b []byte, n int) string {
 	return string(b)
 }
 
+// installLogPath is where every install attempt's full output lands.
+func installLogPath() (string, error) {
+	base := os.Getenv("ProgramData")
+	if base == "" {
+		return "", fmt.Errorf("no ProgramData")
+	}
+	return filepath.Join(base, "AegisEDR", "sysmon-install.log"), nil
+}
+
 // cleanPsError strips PowerShell's error-record furniture (parameter names,
 // CategoryInfo/FullyQualifiedId lines, framing dashes) so the card shows the
 // actual failure text.
@@ -156,11 +165,15 @@ func SysmonInstallAsync() error {
 			"-NoProfile", "-ExecutionPolicy", "Bypass",
 			"-File", script)
 		out, err := cmd.CombinedOutput()
+		// full transcript on disk - the status card only fits a fragment
+		if logPath, lperr := installLogPath(); lperr == nil {
+			_ = os.WriteFile(logPath, out, 0o644)
+		}
 		sysmonState.mu.Lock()
 		sysmonState.running = false
 		sysmonState.done = true
 		if err != nil {
-			sysmonState.err = cleanPsError(tail(out, 400))
+			sysmonState.err = cleanPsError(tail(out, 700))
 		}
 		sysmonState.mu.Unlock()
 	}()

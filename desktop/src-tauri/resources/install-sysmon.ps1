@@ -89,12 +89,15 @@ $Config = $localConfig
 
 function Invoke-Sysmon {
   param([string[]]$Args, [string]$Step)
-  Write-Host "sysmon $($Args -join ' ')"
+  Write-Host "running: $exe $($Args -join ' ')"
   & $exe @Args
   $code = $LASTEXITCODE
   if ($code -ne 0) {
     $hex = "0x{0:X8}" -f ($code -band 0xFFFFFFFF)
-    throw "sysmon $Step exited with $hex ($code). 0xC0000409 on recent Windows builds = fail-fast crash: retry after installing the latest Windows updates, or report the Windows build + Sysmon version."
+    if ($code -band 0xFFFFFFFF -eq 0xC0000409) {
+      throw "STEP $Step FAILED: sysmon exited $hex - fail-fast crash inside Sysmon on this Windows build. Retry after installing the latest Windows updates, or wait for a newer Sysmon release."
+    }
+    throw "STEP $Step FAILED: sysmon exited $hex ($code) - see its messages above."
   }
 }
 
