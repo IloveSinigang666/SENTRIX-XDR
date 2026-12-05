@@ -88,13 +88,16 @@ Copy-Item $Config $localConfig -Force
 $Config = $localConfig
 
 function Invoke-Sysmon {
-  param([string[]]$Args, [string]$Step)
-  Write-Host "running: $exe $($Args -join ' ')"
-  & $exe @Args
+  # NOTE: do not name this parameter $Args - that is PowerShell's reserved
+  # automatic variable and the splat then passes NOTHING (Sysmon prints
+  # usage and exits 87 = invalid parameter).
+  param([string[]]$SysArgs, [string]$Step)
+  Write-Host "running: $exe $($SysArgs -join ' ')"
+  & $exe @SysArgs
   $code = $LASTEXITCODE
   if ($code -ne 0) {
     $hex = "0x{0:X8}" -f ($code -band 0xFFFFFFFF)
-    if ($code -band 0xFFFFFFFF -eq 0xC0000409) {
+    if (($code -band 0xFFFFFFFF) -eq 0xC0000409) {
       throw "STEP $Step FAILED: sysmon exited $hex - fail-fast crash inside Sysmon on this Windows build. Retry after installing the latest Windows updates, or wait for a newer Sysmon release."
     }
     throw "STEP $Step FAILED: sysmon exited $hex ($code) - see its messages above."
@@ -104,25 +107,25 @@ function Invoke-Sysmon {
 $svc = Get-SysmonService
 if ($svc) {
   Write-Host "Sysmon already installed ($($svc.Name)) - updating config..."
-  Invoke-Sysmon -Args @("-c", $Config) -Step "config update"
+  Invoke-Sysmon -SysArgs @("-c", $Config) -Step "config update"
 } else {
   Write-Host "Installing Sysmon service (no config)..."
   try {
-    Invoke-Sysmon -Args @("-accepteula", "-i") -Step "service install"
+    Invoke-Sysmon -SysArgs @("-accepteula", "-i") -Step "service install"
   } catch {
     # Known issue: Sysmon64 15.x fail-fasts (0xC0000409) during install on
     # some very new Windows builds. The 32-bit installer manages the same
     # x64 driver and event channel - fall back to it before giving up.
     if ($exe -notlike "*Sysmon32*" -and (Test-Path (Join-Path (Split-Path $exe) "Sysmon.exe"))) {
-      Write-Host "Sysmon64 crashed - retrying with the 32-bit installer..."
+      Write-Host "Sysmon64 failed - retrying with the 32-bit installer..."
       $exe = Join-Path (Split-Path $exe) "Sysmon.exe"
-      Invoke-Sysmon -Args @("-accepteula", "-i") -Step "service install (32-bit)"
+      Invoke-Sysmon -SysArgs @("-accepteula", "-i") -Step "service install (32-bit)"
     } else {
       throw
     }
   }
   Write-Host "Applying the EDR config..."
-  Invoke-Sysmon -Args @("-c", $Config) -Step "config apply"
+  Invoke-Sysmon -SysArgs @("-c", $Config) -Step "config apply"
 }
 
 # 3. verify the service and the event channel the agent reads
