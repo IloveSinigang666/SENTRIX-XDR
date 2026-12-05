@@ -16,6 +16,7 @@ import (
 
 // touchEntitiesTx upserts each entity key ("type:key") inside the caller's
 // transaction: first insert stamps first_seen; later touches move last_seen.
+// The full prefixed key is stored (type duplicates the prefix for filtering).
 func touchEntitiesTx(ctx context.Context, tx *sql.Tx, keys []string, at time.Time) error {
 	now := FromTime(at)
 	for _, key := range keys {
@@ -23,11 +24,10 @@ func touchEntitiesTx(ctx context.Context, tx *sql.Tx, keys []string, at time.Tim
 		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 			continue
 		}
-		etype, ekey := parts[0], parts[1]
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO entities (id, type, key, first_seen, last_seen) VALUES (?, ?, ?, ?, ?)
 			 ON CONFLICT(key) DO UPDATE SET last_seen = excluded.last_seen`,
-			uuid.NewString(), etype, ekey, now, now); err != nil {
+			uuid.NewString(), parts[0], key, now, now); err != nil {
 			return err
 		}
 	}

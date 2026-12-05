@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"aegis/internal/detect"
+	"aegis/internal/ocsf"
 )
 
 var _ detect.EngineStore = (*DB)(nil)
@@ -353,5 +354,61 @@ func (s *DB) RescoreRisk(ctx context.Context) error {
 		WHERE risk > 0 AND NOT EXISTS (
 			SELECT 1 FROM detections d WHERE d.endpoint_id = endpoints.id
 			  AND d.status IN ('new','in_progress','contained'))`)
+	if err != nil {
+		return err
+	}
+	// entity risk (Phase 5 UEBA-lite): an entity's risk mirrors the highest
+	// open detection severity that references it - low 25, medium 50, high
+	// 75, critical 100. Entities nothing open references decay to 0.
+	return s.RescoreEntityRisk(ctx)
+}
+
+// RescoreEntityRisk recomputes entities.risk from linked open detections.
+func (s *DB) RescoreEntityRisk(ctx context.Context) error {
+	rows, err := s.sql.QueryContext(ctx,
+		`SELECT evidence, sev FROM detections WHERE status IN ('new','in_progress','contained')`)
+	if err != nil {
+		return err
+	}
+	risk := map[string]int{}
+	for rows.Next() {
+		var evidence []byte
+		var sev string
+		if err := rows.Scan(&evidence, &sev); err != nil {
+			rows.Close()
+			return err
+		}
+		r := sevRank[sev] * 25
+		for _, key := range ocsf.EntityKeysFromEvidence(evidence) {
+			if risk[key] < r {
+				risk[key] = r
+			}
+		}
+	}
+	rows.Close()
+	batch, err := s.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	for key, r := range risk {
+		if _, err := batch.ExecContext(ctx,
+			`UPDATE entities SET risk = ? WHERE key = ?`, r, key); err != nil {
+			_ = batch.Rollback()
+			return err
+		}
+	}
+	if err := batch.Commit(); err != nil {
+		return err
+	}
+	keys := make([]any, 0, len(risk))
+	for k := range risk {
+		keys = append(keys, k)
+	}
+	if len(keys) == 0 {
+		_, err = s.sql.ExecContext(ctx, `UPDATE entities SET risk = 0 WHERE risk > 0`)
+		return err
+	}
+	_, err = s.sql.ExecContext(ctx, `UPDATE entities SET risk = 0
+		WHERE risk > 0 AND key NOT IN (`+placeholders(len(keys))+`)`, keys...)
 	return err
 }

@@ -244,7 +244,7 @@ func EntityKeysFromEvidence(evidence []byte) []string {
 					switch strings.ToLower(k) {
 					case "user", "subjectusername", "targetusername", "targetaccount", "actor":
 						add("user", s)
-					case "destinationip", "sourceip", "ioc":
+					case "destinationip", "sourceip", "ioc", "destination", "dst":
 						if netLike(s) {
 							add("ip", s)
 						}

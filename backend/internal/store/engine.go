@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"aegis/internal/detect"
+	"aegis/internal/ocsf"
 )
 
 var _ detect.EngineStore = (*Store)(nil)
@@ -275,10 +276,59 @@ func (s *Store) RescoreRisk(ctx context.Context) error {
 		return err
 	}
 	// endpoints whose detections all closed decay back toward 0
-	_, err := s.Pool.Exec(ctx, `UPDATE endpoints SET risk = 0
+	if _, err := s.Pool.Exec(ctx, `UPDATE endpoints SET risk = 0
 		WHERE risk > 0 AND NOT EXISTS (
 			SELECT 1 FROM detections d WHERE d.endpoint_id = endpoints.id
-			  AND d.status IN ('new','in_progress','contained'))`)
+			  AND d.status IN ('new','in_progress','contained'))`); err != nil {
+		return err
+	}
+	// entity risk (Phase 5 UEBA-lite): mirror the highest linked open
+	// detection severity onto the entity; decay the rest to 0
+	return s.RescoreEntityRisk(ctx)
+}
+
+// RescoreEntityRisk recomputes entities.risk from linked open detections.
+func (s *Store) RescoreEntityRisk(ctx context.Context) error {
+	rows, err := s.Pool.Query(ctx,
+		`SELECT evidence, sev FROM detections WHERE status IN ('new','in_progress','contained')`)
+	if err != nil {
+		return err
+	}
+	risk := map[string]int{}
+	for rows.Next() {
+		var evidence []byte
+		var sev string
+		if err := rows.Scan(&evidence, &sev); err != nil {
+			rows.Close()
+			return err
+		}
+		r := sevRank[sev] * 25
+		for _, key := range ocsf.EntityKeysFromEvidence(evidence) {
+			if risk[key] < r {
+				risk[key] = r
+			}
+		}
+	}
+	rows.Close()
+	batch := &pgx.Batch{}
+	for key, r := range risk {
+		batch.Queue(`UPDATE entities SET risk = $1 WHERE key = $2`, r, key)
+	}
+	if batch.Len() > 0 {
+		if err := s.Pool.SendBatch(ctx, batch).Close(); err != nil {
+			return err
+		}
+	}
+	if len(risk) == 0 {
+		_, err = s.Pool.Exec(ctx, `UPDATE entities SET risk = 0 WHERE risk > 0`)
+		return err
+	}
+	keys := make([]string, 0, len(risk))
+	for k := range risk {
+		keys = append(keys, k)
+	}
+	_, err = s.Pool.Exec(ctx,
+		`UPDATE entities SET risk = 0 WHERE risk > 0 AND NOT (key = ANY($1))`, keys)
 	return err
 }
 

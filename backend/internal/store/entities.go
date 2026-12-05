@@ -21,7 +21,7 @@ func (s *Store) touchEntities(ctx context.Context, keys map[string]bool, now tim
 			continue
 		}
 		batch.Queue(`INSERT INTO entities (type, key, first_seen, last_seen) VALUES ($1, $2, $3, $3)
-			ON CONFLICT(key) DO UPDATE SET last_seen = $3`, parts[0], parts[1], now)
+			ON CONFLICT(key) DO UPDATE SET last_seen = $3`, parts[0], k, now)
 	}
 	if batch.Len() == 0 {
 		return nil
