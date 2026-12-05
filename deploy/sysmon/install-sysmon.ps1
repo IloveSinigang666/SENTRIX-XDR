@@ -104,7 +104,20 @@ if ($svc) {
   Invoke-Sysmon -Args @("-c", $Config) -Step "config update"
 } else {
   Write-Host "Installing Sysmon service (no config)..."
-  Invoke-Sysmon -Args @("-accepteula", "-i") -Step "service install"
+  try {
+    Invoke-Sysmon -Args @("-accepteula", "-i") -Step "service install"
+  } catch {
+    # Known issue: Sysmon64 15.x fail-fasts (0xC0000409) during install on
+    # some very new Windows builds. The 32-bit installer manages the same
+    # x64 driver and event channel - fall back to it before giving up.
+    if ($exe -notlike "*Sysmon32*" -and (Test-Path (Join-Path (Split-Path $exe) "Sysmon.exe"))) {
+      Write-Host "Sysmon64 crashed - retrying with the 32-bit installer..."
+      $exe = Join-Path (Split-Path $exe) "Sysmon.exe"
+      Invoke-Sysmon -Args @("-accepteula", "-i") -Step "service install (32-bit)"
+    } else {
+      throw
+    }
+  }
   Write-Host "Applying the EDR config..."
   Invoke-Sysmon -Args @("-c", $Config) -Step "config apply"
 }

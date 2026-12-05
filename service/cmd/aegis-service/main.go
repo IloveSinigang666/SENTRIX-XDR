@@ -199,7 +199,7 @@ func runCore(ctx context.Context, opts coreOptions) error {
 	// over environment variables.
 	intel.SetKeyResolver(local.ResolveIntelKey)
 
-	local.SetCredentialUser(endpoint.ID, user.Email)
+	local.SetCredentialUser(user.ID, user.Email)
 
 	// Settings-managed API token (machine integrations): arm the shared
 	// middleware from the DPAPI-protected setting at boot.
