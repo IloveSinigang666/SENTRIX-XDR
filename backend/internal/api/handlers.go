@@ -148,6 +148,32 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
 
+/* ---------------- entities (Phase 1 XDR foundation) ---------------- */
+
+func (s *Server) handleListEntities(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	items, err := s.store.ListEntities(r.Context(), q.Get("type"), q.Get("q"), 200)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "entity query failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleEntityEvents(w http.ResponseWriter, r *http.Request) {
+	key := r.URL.Query().Get("key")
+	if key == "" {
+		writeErr(w, http.StatusBadRequest, "key query parameter required")
+		return
+	}
+	items, err := s.store.EntityEvents(r.Context(), key, 50)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "entity event query failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 // handlePurgeEvents deletes events in bulk (admin). Scope comes as an optional
 // JSON body: { "before": RFC3339, "types": ["security_event", ...],
 // "syntheticOnly": bool }. Every call lands in the audit ledger.

@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Activity, FileText, Flame, GitBranch, Globe, LayoutDashboard, ListChecks, Monitor,
+  Activity, FileText, Fingerprint, Flame, GitBranch, Globe, LayoutDashboard, ListChecks, Monitor,
   PanelLeftClose, PanelLeftOpen, ScrollText, Search, Settings, Shield, ShieldAlert, Wrench,
 } from 'lucide-react'
 import { useUi } from '../../stores/ui'
@@ -80,6 +80,7 @@ export function Sidebar() {
         { to: '/detections', label: 'Detection Center', icon: ShieldAlert, badge: newDets },
         { to: '/process', label: 'Process Explorer', icon: GitBranch },
         { to: '/events', label: 'Event Explorer', icon: Search },
+        { to: '/entities', label: 'Entities', icon: Fingerprint },
         { to: '/incidents', label: 'Incidents', icon: Flame, badge: openIncs },
       ],
     },

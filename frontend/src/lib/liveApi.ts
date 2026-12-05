@@ -342,6 +342,14 @@ export const liveApi = {
 
   clearPublishers: () => call<{ ok: boolean }>('/api/publishers', { method: 'DELETE' }),
 
+  entities: (type: string, q: string) =>
+    call<{ items: { id: string; type: string; key: string; firstSeen: string; lastSeen: string; risk: number }[] }>(
+      `/api/entities?type=${encodeURIComponent(type)}&q=${encodeURIComponent(q)}`),
+
+  entityEvents: (key: string) =>
+    call<{ items: { endpointId: string; ts: string; type: string; label: string; payload: unknown }[] }>(
+      `/api/entities/events?key=${encodeURIComponent(key)}`),
+
   exportEventsCsv: () => apiText('/api/export/events.csv?limit=1000', getToken()),
   exportDetectionsCsv: () => apiText('/api/export/detections.csv', getToken()),
 }

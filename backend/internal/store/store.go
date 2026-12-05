@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"time"
 
+	"aegis/internal/ocsf"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -424,6 +425,7 @@ func (s *Store) CreateEvents(ctx context.Context, in []EventIn, isSynthetic bool
 		return 0, nil
 	}
 	rows := make([][]any, 0, len(in))
+	touched := map[string]bool{}
 	for _, e := range in {
 		payload := e.Payload
 		if len(payload) == 0 {
@@ -433,11 +435,21 @@ func (s *Store) CreateEvents(ctx context.Context, in []EventIn, isSynthetic bool
 		if e.TS != nil {
 			ts = *e.TS
 		}
-		rows = append(rows, []any{e.EndpointID, ts, e.Type, e.Label, payload, isSynthetic})
+		keys := ocsf.ExtractEntityKeys(e.Type, payload)
+		keysJSON, _ := json.Marshal(keys)
+		for _, k := range keys {
+			touched[k] = true
+		}
+		rows = append(rows, []any{e.EndpointID, ts, e.Type, e.Label, payload, isSynthetic, keysJSON})
 	}
 	n, err := s.Pool.CopyFrom(ctx, pgx.Identifier{"events"},
-		[]string{"endpoint_id", "ts", "type", "label", "payload", "is_synthetic"},
+		[]string{"endpoint_id", "ts", "type", "label", "payload", "is_synthetic", "entity_keys"},
 		pgx.CopyFromRows(rows))
+	if err == nil && len(touched) > 0 {
+		if terr := s.touchEntities(ctx, touched, time.Now().UTC()); terr != nil {
+			return n, terr
+		}
+	}
 	return n, err
 }
 

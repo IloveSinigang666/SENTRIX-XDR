@@ -38,6 +38,7 @@ type (
 	GraphEdge      = lab.GraphEdge
 	GraphNet       = lab.GraphNet
 	GraphDetection = lab.GraphDetection
+	Entity         = lab.Entity
 )
 
 var (

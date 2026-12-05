@@ -88,6 +88,8 @@ func (s *Server) Routes() http.Handler {
 			r.Get("/endpoints", s.handleListEndpoints)
 			r.Get("/endpoints/{id}", s.handleGetEndpoint)
 			r.Get("/events", s.handleListEvents)
+r.Get("/entities", s.handleListEntities)
+r.Get("/entities/events", s.handleEntityEvents)
 			r.Get("/detections", s.handleListDetections)
 			r.Get("/rules", s.handleListRules)
 			r.Get("/iocs", s.handleListIocs)

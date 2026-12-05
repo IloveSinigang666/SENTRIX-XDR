@@ -44,6 +44,10 @@ type Store interface {
 	PurgeEvents(ctx context.Context, sc store.PurgeScope) (int64, error)
 	Overview(ctx context.Context) (store.OverviewStats, error)
 
+	// entities (Phase 1 XDR foundation)
+	ListEntities(ctx context.Context, etype, q string, limit int) ([]store.Entity, error)
+	EntityEvents(ctx context.Context, key string, limit int) ([]store.Event, error)
+
 	// rules
 	ListRules(ctx context.Context) ([]store.Rule, error)
 	CreateRule(ctx context.Context, in store.RuleInput) (store.Rule, error)

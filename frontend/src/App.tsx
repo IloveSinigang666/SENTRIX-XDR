@@ -13,6 +13,7 @@ import { EventExplorer } from './features/events/EventExplorer'
 import { Incidents } from './features/incidents/Incidents'
 import { ThreatIntel } from './features/intel/ThreatIntel'
 import { DetectionRules } from './features/rules/DetectionRules'
+import { Entities } from './features/entities/Entities'
 import { ResponseCenter } from './features/response/ResponseCenter'
 import { AgentManagement } from './features/agents/AgentManagement'
 import { Collector } from './features/collector/Collector'
@@ -47,6 +48,7 @@ export default function App() {
             <Route path="detections" element={<DetectionCenter />} />
             <Route path="process" element={<ProcessExplorer />} />
             <Route path="events" element={<EventExplorer />} />
+            <Route path="entities" element={<Entities />} />
             <Route path="incidents" element={<Incidents />} />
             <Route path="intel" element={<ThreatIntel />} />
             <Route path="rules" element={<DetectionRules />} />

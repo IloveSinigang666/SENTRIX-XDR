@@ -103,6 +103,27 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
+	case path == "/api/entities" && r.Method == http.MethodGet:
+		out, err := l.DB.ListEntities(r.Context(), r.URL.Query().Get("type"), r.URL.Query().Get("q"), 200)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": out})
+		return
+	case path == "/api/entities/events" && r.Method == http.MethodGet:
+		key := r.URL.Query().Get("key")
+		if key == "" {
+			writeErr(w, http.StatusBadRequest, "key query parameter required")
+			return
+		}
+		out, err := l.DB.EntityEvents(r.Context(), key, 50)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": out})
+		return
 	case path == "/api/sysmon/status" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, SysmonStatus(r.Context()))
 		return

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"aegis/internal/ocsf"
 	"github.com/google/uuid"
 )
 
@@ -389,8 +390,8 @@ func (s *DB) CreateEvents(ctx context.Context, in []EventIn, isSynthetic bool) (
 	defer func() { _ = tx.Rollback() }()
 
 	stmt, err := tx.PrepareContext(ctx,
-		`INSERT INTO events (endpoint_id, ts, type, label, payload, is_synthetic, ingested_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`)
+		`INSERT INTO events (endpoint_id, ts, type, label, payload, is_synthetic, ingested_at, entity_keys)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return 0, err
 	}
@@ -407,8 +408,16 @@ func (s *DB) CreateEvents(ctx context.Context, in []EventIn, isSynthetic bool) (
 		if e.TS != nil {
 			ts = *e.TS
 		}
-		if _, err := stmt.ExecContext(ctx, e.EndpointID, FromTime(ts), e.Type, e.Label, string(payload), isSynthetic, now); err != nil {
+		// entity graph: user/ip/domain keys this event touches
+		keys := ocsf.ExtractEntityKeys(e.Type, payload)
+		keysJSON, _ := json.Marshal(keys)
+		if _, err := stmt.ExecContext(ctx, e.EndpointID, FromTime(ts), e.Type, e.Label, string(payload), isSynthetic, now, string(keysJSON)); err != nil {
 			return n, err
+		}
+		if len(keys) > 0 {
+			if err := touchEntitiesTx(ctx, tx, keys, ts); err != nil {
+				return n, err
+			}
 		}
 		n++
 	}
