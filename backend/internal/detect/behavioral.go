@@ -37,11 +37,64 @@ type Exclusion struct {
 	Value string
 }
 
-// exclusionMatcher precomputes the allowlist for fast per-process checks.
+// exclusionMatcher precomputes the allowlist for fast per-process checks,
+// plus the learned publisher-trust tables (Phase 0 detection quality).
 type exclusionMatcher struct {
-	names    map[string]bool
-	prefixes []string
-	hashes   map[string]bool
+	names       map[string]bool
+	prefixes    []string
+	hashes      map[string]bool
+	trustedPubs map[string]bool // publisher CN with enough distinct signed images
+	trustedDirs map[string]bool // install dirs those publishers live in
+}
+
+// trustImageThreshold: a publisher becomes trusted after this many distinct
+// signed images have been observed (one_exe dropware never reaches it).
+const trustImageThreshold = 3
+
+// withTrust attaches the learned publisher tables (publisher -> image paths).
+// The publisher is trusted at/above the threshold; its install directories
+// become trusted for UNSIGNED helpers (crashpad, updaters) living there.
+func (m *exclusionMatcher) withTrust(pubs map[string][]string) *exclusionMatcher {
+	if m == nil {
+		return m
+	}
+	m.trustedPubs = map[string]bool{}
+	m.trustedDirs = map[string]bool{}
+	for pub, images := range pubs {
+		if len(images) >= trustImageThreshold {
+			m.trustedPubs[pub] = true
+		}
+		for _, img := range images {
+			lo := strings.ToLower(strings.ReplaceAll(img, "/", "\\"))
+			if i := strings.LastIndex(lo, "\\"); i > 0 {
+				m.trustedDirs[lo[:i+1]] = true
+			}
+		}
+	}
+	return m
+}
+
+// isTrusted reports whether a process payload belongs to a learned-trusted
+// publisher: a signed image whose publisher is established, or an unsigned
+// helper running inside one of their install directories.
+func (m *exclusionMatcher) isTrusted(pm map[string]any) bool {
+	if m == nil {
+		return false
+	}
+	signed, haveSig := boolField(pm, "Signed")
+	pub := strField(pm, "Publisher")
+	if haveSig && signed {
+		return pub != "" && m.trustedPubs[pub]
+	}
+	image := strField(pm, "Image", "New_Process_Name", "NewProcessName", "image")
+	if image == "" {
+		return false
+	}
+	lo := strings.ToLower(strings.ReplaceAll(image, "/", "\\"))
+	if i := strings.LastIndex(lo, "\\"); i > 0 {
+		return m.trustedDirs[lo[:i+1]]
+	}
+	return false
 }
 
 func buildExclusionMatcher(exs []Exclusion) *exclusionMatcher {
@@ -126,7 +179,7 @@ const (
 
 var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
 	BuiltinUnsignedNet:    {"critical", "T1071", "Unsigned process made an outbound connection"},
-	BuiltinUserPathExec:   {"high", "T1059", "Executable ran from a user-writable path"},
+	BuiltinUserPathExec:   {"medium", "T1059", "Executable ran from a user-writable path"},
 	BuiltinSuspCmdline:    {"high", "T1059.001", "Suspicious command line detected"},
 	BuiltinMasquerade:     {"critical", "T1036", "Masquerading system process"},
 	BuiltinOfficeSpawn:    {"high", "T1566.001", "Office or browser spawned a script or shell"},
@@ -251,6 +304,29 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			telemetryGaps = append(telemetryGaps, h)
 		}
 	}
+
+	// publisher trust: learn from signed process events FIRST so gating sees
+	// this tick's learning, then gate the user-path/unsigned detectors
+	// (never the kernel-signal or IOC ones)
+	for _, p := range procs {
+		var m map[string]any
+		if json.Unmarshal(p.Payload, &m) != nil {
+			continue
+		}
+		pub := strField(m, "Publisher")
+		img := strField(m, "Image", "New_Process_Name", "NewProcessName", "image")
+		if pub == "" || img == "" {
+			continue
+		}
+		if err := e.st.LearnPublisher(ctx, pub, img); err != nil {
+			return err
+		}
+	}
+	pubs, err := e.st.TrustedPublishers(ctx)
+	if err != nil {
+		return err
+	}
+	excl.withTrust(pubs)
 
 	for _, r := range rules {
 		if !enabled[r.ID] {
@@ -390,6 +466,11 @@ func (e *Engine) detUnsignedNet(ctx context.Context, procs, conns []EventHit, ex
 		if image == "" {
 			continue
 		}
+		// an unsigned helper inside a trusted publisher's install dir
+		// (crashpad, updater) is not the dropped-payload case
+		if excl.isTrusted(m) {
+			continue
+		}
 		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
 			continue
 		}
@@ -479,6 +560,14 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit, excl *exclus
 		if path == "" || !inUserWritablePath(path) {
 			continue
 		}
+		// signed binaries and learned-trusted publishers are not alerts -
+		// per-user installs (Spotify, Brave) live in user-writable paths
+		if signed, haveSig := boolField(m, "Signed"); haveSig && signed {
+			continue
+		}
+		if excl.isTrusted(m) {
+			continue
+		}
 		pid := pidField(m, "Pid", "NewProcessId", "ProcessId")
 		if excl != nil && excl.matchesImage(path, strField(m, "Hash", "SHA256", "hash")) {
 			continue
@@ -505,7 +594,7 @@ func (e *Engine) detUserPath(ctx context.Context, procs []EventHit, excl *exclus
 			Sev:         meta.sev,
 			Confidence:  70,
 			Title:       meta.title,
-			Description: fmt.Sprintf("%s was launched from a user-writable location - a common dropper/stager pattern for payload delivery.", path),
+			Description: fmt.Sprintf("%s was launched from a user-writable location. Noted as telemetry: per-user installs (Spotify, Brave, chat apps) live here too, so this matters most combined with unsigned code or an immediate callout.", path),
 			Evidence:    evidence,
 			Mitre:       meta.mitre,
 		})
@@ -847,6 +936,9 @@ func (e *Engine) detLateral(ctx context.Context, procs []EventHit, conns []Event
 		signed, present := boolField(m, "Signed")
 		susp := (present && !signed) || inUserWritablePath(image)
 		if !susp {
+			continue
+		}
+		if excl.isTrusted(m) {
 			continue
 		}
 		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
@@ -1208,6 +1300,9 @@ func (e *Engine) detFastCallout(ctx context.Context, procs []EventHit, conns []E
 		if image == "" || pid == "" || !inUserWritablePath(image) {
 			continue
 		}
+		if excl.isTrusted(m) {
+			continue
+		}
 		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
 			continue
 		}
@@ -1440,6 +1535,9 @@ func (e *Engine) detEvasionExit(ctx context.Context, exits, procs []EventHit, ex
 		if !susp {
 			continue
 		}
+		if excl.isTrusted(m) {
+			continue
+		}
 		observerAt, ok := observerStarts[x.EndpointID]
 		if !ok {
 			continue
@@ -1525,6 +1623,9 @@ func (e *Engine) detRespawnLoop(ctx context.Context, procs []EventHit, excl *exc
 		if !susp {
 			continue
 		}
+		if excl.isTrusted(m) {
+			continue
+		}
 		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {
 			continue
 		}
@@ -1598,6 +1699,9 @@ func (e *Engine) detResourceHog(ctx context.Context, procs []EventHit, excl *exc
 		signed, present := boolField(m, "Signed")
 		susp := (present && !signed) || (!present && inUserWritablePath(image))
 		if !susp {
+			continue
+		}
+		if excl.isTrusted(m) {
 			continue
 		}
 		if excl != nil && excl.matchesImage(image, strField(m, "Hash", "SHA256", "hash")) {

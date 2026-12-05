@@ -337,6 +337,11 @@ export const liveApi = {
 
   installSysmon: () => call<{ started: boolean }>('/api/sysmon/install', { method: 'POST' }),
 
+  publishers: () =>
+    call<{ items: { publisher: string; images: number; firstSeen: string; lastSeen: string; samplePath: string; trusted: boolean }[] }>('/api/publishers'),
+
+  clearPublishers: () => call<{ ok: boolean }>('/api/publishers', { method: 'DELETE' }),
+
   exportEventsCsv: () => apiText('/api/export/events.csv?limit=1000', getToken()),
   exportDetectionsCsv: () => apiText('/api/export/detections.csv', getToken()),
 }

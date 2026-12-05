@@ -88,6 +88,21 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/credential/rotate" && r.Method == http.MethodPost:
 		l.credentialRotate(w, r)
 		return
+	case path == "/api/publishers" && r.Method == http.MethodGet:
+		out, err := l.DB.ListPublishers(r.Context())
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": out})
+		return
+	case path == "/api/publishers" && r.Method == http.MethodDelete:
+		if err := l.DB.ClearPublishers(r.Context()); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
 	case path == "/api/sysmon/status" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, SysmonStatus(r.Context()))
 		return

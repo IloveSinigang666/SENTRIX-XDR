@@ -24,7 +24,8 @@ type ProcessInfo struct {
 	Started  time.Time
 	Hash     string // SHA-256 of the image, when readable
 	Signed   bool
-	Verified bool // hash + signature were actually checked
+	Verified bool   // hash + signature were actually checked
+	Publisher string // embedded Authenticode signer display name, "" if none
 	CPUTotalNs uint64
 	MemMB    float64
 }
@@ -197,11 +198,12 @@ func processStart(h windows.Handle) time.Time {
 // fileMeta caches the expensive per-image work (read + hash + verify) so a
 // snapshot of ~250 processes only inspects each distinct executable once.
 type fileMeta struct {
-	size     int64
-	mod      time.Time
-	hash     string
-	signed   bool
-	verified bool
+	size      int64
+	mod       time.Time
+	hash      string
+	signed    bool
+	verified  bool
+	publisher string // embedded Authenticode signer, "" for unsigned/catalog
 }
 
 const maxHashBytes = 512 << 20 // don't hash huge installers/images
@@ -226,6 +228,9 @@ func inspectFile(path string) fileMeta {
 	}
 	m.signed = fileSigned(path)
 	m.verified = true
+	if m.signed {
+		m.publisher = EmbeddedSigner(path)
+	}
 	return m
 }
 
@@ -464,6 +469,7 @@ func (t *ProcTracker) Scan() []InEvent {
 			t.files[p.Image] = meta
 		}
 		p.Hash, p.Signed, p.Verified = meta.hash, meta.signed, meta.verified
+		p.Publisher = meta.publisher
 
 		// per-process CPU%: delta of kernel+user time over elapsed wall time
 		var cpuPct float64
@@ -506,6 +512,9 @@ func (t *ProcTracker) Scan() []InEvent {
 		}
 		if p.Verified {
 			payload["Signed"] = p.Signed
+		}
+		if p.Publisher != "" {
+			payload["Publisher"] = p.Publisher
 		}
 		payload["cpuPct"] = cpuPct
 		payload["memMB"] = p.MemMB

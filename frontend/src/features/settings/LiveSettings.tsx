@@ -504,6 +504,65 @@ function ExclusionsCard() {
           IOC matches: an excluded process talking to a known-bad IP still alerts.
           Adding one does not delete existing detections - clear them from the Data tab.
         </div>
+        <LearnedPublishers />
+      </div>
+    </div>
+  )
+}
+
+/* Learned publishers: the engine's self-learning trust list. Signed vendors
+   with 3+ distinct observed images stop feeding the user-path/unsigned
+   detectors; their install dirs cover unsigned helpers (updaters, crashpad).
+   Trust never applies to IOC matches or injection/tamper detections. */
+function LearnedPublishers() {
+  const pushToast = useUi((s) => s.pushToast)
+  const qc = useQueryClient()
+  const { data } = useQuery({ queryKey: ['learned-publishers'], queryFn: liveApi.publishers, refetchInterval: 30000 })
+  const [busy, setBusy] = useState(false)
+  const items = data?.items ?? []
+
+  const reset = async () => {
+    setBusy(true)
+    try {
+      await liveApi.clearPublishers()
+      pushToast('info', 'Learned publishers reset', 'Everyday software will be re-learned as it runs')
+      await qc.invalidateQueries({ queryKey: ['learned-publishers'] })
+    } catch (e) {
+      pushToast('err', 'Reset failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-4 border-t border-border pt-3">
+      <div className="flex items-center justify-between">
+        <div className="text-[12px] font-bold">Learned publishers ({items.length})</div>
+        {items.length > 0 && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void reset()}>
+            {busy ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Reset
+          </Button>
+        )}
+      </div>
+      <p className="mt-0.5 text-[10px] leading-snug text-fg-subtle">
+        The engine auto-learns signed software vendors as they run. A publisher with 3+ distinct
+        signed images stops feeding the user-path and unsigned-callout detectors - its install
+        folder also covers unsigned helpers. IOC matches, injection and tamper detections are
+        never suppressed by this.
+      </p>
+      <div className="mt-2 space-y-1.5">
+        {items.slice(0, 8).map((p) => (
+          <div key={p.publisher} className="flex items-center gap-2 rounded-lg border border-border bg-bg px-2.5 py-1.5">
+            <span className={'h-1.5 w-1.5 flex-none rounded-full ' + (p.trusted ? 'bg-ok' : 'bg-warn')} />
+            <span className="min-w-0 flex-1 truncate text-[11px] text-fg" title={p.samplePath}>{p.publisher}</span>
+            <span className="flex-none text-[10px] text-fg-subtle">{p.images} images{p.trusted ? ' - trusted' : ''}</span>
+          </div>
+        ))}
+        {items.length === 0 && (
+          <div className="rounded-lg border border-dashed border-border p-2.5 text-[10px] text-fg-subtle">
+            Nothing learned yet - publishers appear as signed software runs.
+          </div>
+        )}
       </div>
     </div>
   )

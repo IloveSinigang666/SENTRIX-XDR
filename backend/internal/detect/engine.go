@@ -130,6 +130,8 @@ type EngineStore interface {
 	IocDomainHits(ctx context.Context, watermark time.Time) ([]IocHit, error)
 	RecentEventsByTypes(ctx context.Context, types []string, since time.Time, limit int) ([]EventHit, error)
 	Exclusions(ctx context.Context) ([]Exclusion, error)
+	LearnPublisher(ctx context.Context, publisher, image string) error
+	TrustedPublishers(ctx context.Context) (map[string][]string, error)
 	HasOpenDetection(ctx context.Context, ruleID, endpointID, subject string) (bool, error)
 	DetectionDetailByID(ctx context.Context, id string) (DetectionDetail, error)
 	InsertDetection(ctx context.Context, d DetectionInsert) (string, error)
