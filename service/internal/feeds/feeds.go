@@ -19,7 +19,6 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"aegis/service/internal/store"
@@ -73,46 +72,43 @@ func New(db *store.DB, endpointID string) *Poller {
 func (p *Poller) Run(ctx context.Context) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
-	var mu sync.Mutex // one loop; guard against overlapping polls
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
-		mu.Lock()
-		cfg, err := LoadConfig(ctx, p.db)
-		if err != nil {
-			mu.Unlock()
-			continue
-		}
-		interval := time.Duration(cfg.IntervalSec) * time.Second
-		if interval < 10*time.Second {
-			interval = 30 * time.Second
-		}
-		_ = interval
-		if strings.TrimSpace(cfg.AuthentikURL) != "" && strings.TrimSpace(cfg.AuthentikToken) != "" {
-			if err := p.pollAuthentik(ctx, cfg); err != nil {
-				log.Printf("feeds: authentik poll: %v", err)
-			}
-		}
-		if strings.TrimSpace(cfg.MailpitURL) != "" {
-			if err := p.pollMailpit(ctx, cfg); err != nil {
-				log.Printf("feeds: mailpit poll: %v", err)
-			}
-		}
-		mu.Unlock()
+		_ = p.PollOnce(ctx)
 	}
+}
+
+// PollOnce runs one polling cycle for all configured feeds.
+func (p *Poller) PollOnce(ctx context.Context) error {
+	cfg, err := LoadConfig(ctx, p.db)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(cfg.AuthentikURL) != "" && strings.TrimSpace(cfg.AuthentikToken) != "" {
+		if err := p.pollAuthentik(ctx, cfg); err != nil {
+			log.Printf("feeds: authentik poll: %v", err)
+		}
+	}
+	if strings.TrimSpace(cfg.MailpitURL) != "" {
+		if err := p.pollMailpit(ctx, cfg); err != nil {
+			log.Printf("feeds: mailpit poll: %v", err)
+		}
+	}
+	return nil
 }
 
 // pollAuthentik pulls new IdP events (login/login_failed/logout) created
 // after the last-seen timestamp and ingests them as idp_* events.
 func (p *Poller) pollAuthentik(ctx context.Context, cfg Config) error {
 	type authentikEvent struct {
-		PK       json.Number `json:"pk"`
-		Action   string      `json:"action"`
-		Created  string      `json:"created"`
-		ClientIP string      `json:"client_ip"`
+		PK       string `json:"pk"`
+		Action   string `json:"action"`
+		Created  string `json:"created"`
+		ClientIP string `json:"client_ip"`
 		User     struct {
 			Username string `json:"username"`
 		} `json:"user"`
