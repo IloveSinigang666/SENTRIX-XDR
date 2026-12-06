@@ -125,14 +125,18 @@ func classify(eventType string) (classUID, activityID int) {
 		return ClassSystemActivity, ActivityUnknown
 	case "image_load", "driver_load", "file_stream":
 		return ClassModuleActivity, ActivityCreate
-	case "logon":
+	case "logon", "idp_login":
 		return ClassAuthentication, ActivityLogon
-	case "logon_failed":
+	case "logon_failed", "idp_login_failed":
 		return ClassAuthentication, ActivityFailed
-	case "logoff":
+	case "logoff", "idp_logout":
 		return ClassAuthentication, ActivityLogoff
 	case "logon_explicit":
 		return ClassAuthentication, ActivityLogon
+	case "email_received":
+		return ClassEmailActivity, ActivityCreate
+	case "idp_event":
+		return ClassAuthentication, ActivityUnknown
 	case "audit_cleared":
 		return ClassSystemActivity, ActivityClear
 	case "service_installed", "sched_task":

@@ -350,6 +350,12 @@ export const liveApi = {
     call<{ items: { endpointId: string; ts: string; type: string; label: string; payload: unknown }[] }>(
       `/api/entities/events?key=${encodeURIComponent(key)}`),
 
+  feedsConfig: () =>
+    call<{ authentikUrl: string; authentikToken: string; mailpitUrl: string; intervalSec: number }>('/api/feeds'),
+
+  saveFeedsConfig: (cfg: { authentikUrl: string; authentikToken: string; mailpitUrl: string; intervalSec: number }) =>
+    call<{ ok: boolean }>('/api/feeds', { method: 'POST', body: JSON.stringify(cfg) }),
+
   exportEventsCsv: () => apiText('/api/export/events.csv?limit=1000', getToken()),
   exportDetectionsCsv: () => apiText('/api/export/detections.csv', getToken()),
 }

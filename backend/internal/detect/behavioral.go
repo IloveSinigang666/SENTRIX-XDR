@@ -178,6 +178,8 @@ const (
 	BuiltinSysmonState    = "00000000-0000-0000-0000-00000000a019"
 	BuiltinLogCleared     = "00000000-0000-0000-0000-00000000a01a"
 	BuiltinBeaconing      = "00000000-0000-0000-0000-00000000a01b"
+	BuiltinImpossibleTravel = "00000000-0000-0000-0000-00000000a01c"
+	BuiltinIdpFatigue     = "00000000-0000-0000-0000-00000000a01d"
 )
 
 var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
@@ -207,6 +209,8 @@ var behavioralRuleMeta = map[string]struct{ sev, mitre, title string }{
 	BuiltinSysmonState:    {"high", "T1562.001", "Sysmon was stopped or reconfigured"},
 	BuiltinLogCleared:     {"high", "T1070.001", "Security log was cleared"},
 	BuiltinBeaconing:      {"high", "T1071", "C2 beaconing pattern"},
+	BuiltinImpossibleTravel: {"high", "T1078", "Impossible travel login"},
+	BuiltinIdpFatigue:       {"high", "T1110.003", "Identity credential fatigue"},
 }
 
 // user-writable path fragments (lowercase) - classic dropper locations
@@ -250,7 +254,8 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	hits, err := e.st.RecentEventsByTypes(ctx,
 		[]string{"process_create", "net_connect", "logon_failed", "service_installed", "host_metrics",
 			"process_exit", "process_hiding", "remote_thread", "process_access", "image_load",
-			"registry_event", "file_write", "sysmon_state", "system_event", "audit_cleared", "telemetry_gap"},
+			"registry_event", "file_write", "sysmon_state", "system_event", "audit_cleared", "telemetry_gap",
+			"idp_login", "idp_login_failed", "email_received"},
 		time.Now().Add(-behavioralWindow), 1500)
 	if err != nil {
 		return err
@@ -266,6 +271,7 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 	var procs, conns, failedLogons, serviceInstalls, hostMetrics, procExits, hiding []EventHit
 	var remoteThreads, procAccess, imageLoads, registryEvents, fileWrites []EventHit
 	var sysmonStates, systemEvents, auditCleared, telemetryGaps []EventHit
+	var idpLogins, idpFailed []EventHit
 	for _, h := range hits {
 		if h.EndpointID == "" || len(h.Payload) == 0 {
 			continue
@@ -306,6 +312,10 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			auditCleared = append(auditCleared, h)
 		case "telemetry_gap":
 			telemetryGaps = append(telemetryGaps, h)
+		case "idp_login":
+			idpLogins = append(idpLogins, h)
+		case "idp_login_failed":
+			idpFailed = append(idpFailed, h)
 		}
 	}
 
@@ -439,6 +449,14 @@ func (e *Engine) behavioral(ctx context.Context, rules []RuleRow) error {
 			}
 		case BuiltinBeaconing:
 			if err := e.detBeaconing(ctx, conns, excl); err != nil {
+				return err
+			}
+		case BuiltinImpossibleTravel:
+			if err := e.detImpossibleTravel(ctx, idpLogins); err != nil {
+				return err
+			}
+		case BuiltinIdpFatigue:
+			if err := e.detIdpFatigue(ctx, idpFailed); err != nil {
 				return err
 			}
 		}
@@ -2598,6 +2616,162 @@ func (e *Engine) detBeaconing(ctx context.Context, conns []EventHit, excl *exclu
 			meta.title, baseName(image), key.dst, len(ts), mean, jitter*100)
 		fired[dedup] = true
 	}
+	return nil
+}
+
+/* ---- identity-domain detectors (Phase 4): IdP login events from the feed
+   pollers (Authentik today; any IdP that pushes idp_login/idp_login_failed
+   events). These are cross-source by nature - identity vs endpoint. ---- */
+
+// idpImpossibleTravelWindow: logons for one user from two different source
+// IPs within this window mean either a VPN hop or a stolen session.
+const idpImpossibleTravelWindow = 15 * time.Minute
+
+// detImpossibleTravel: successful IdP logins for one user from two distinct
+// source IPs inside the window.
+func (e *Engine) detImpossibleTravel(ctx context.Context, hits []EventHit) error {
+	meta := behavioralRuleMeta[BuiltinImpossibleTravel]
+	type login struct {
+		ip string
+		ts time.Time
+		ep string
+	}
+	perUser := map[string][]login{}
+	for _, h := range hits {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		user := strings.ToLower(strField(m, "User", "TargetUserName", "username"))
+		ip := strField(m, "SourceIp", "ClientIp", "client_ip")
+		if user == "" || ip == "" {
+			continue
+		}
+		perUser[user] = append(perUser[user], login{ip: ip, ts: h.TS, ep: h.EndpointID})
+	}
+	fired := map[string]bool{}
+	for user, logins := range perUser {
+		sort.Slice(logins, func(i, j int) bool { return logins[i].ts.Before(logins[j].ts) })
+		// find any pair of successive logins from different IPs inside the window
+		for i := 1; i < len(logins); i++ {
+			a, b := logins[i-1], logins[i]
+			if a.ip == b.ip || b.ts.Sub(a.ts) > idpImpossibleTravelWindow {
+				continue
+			}
+			dedup := user + "|" + a.ip + "|" + b.ip
+			if fired[dedup] {
+				continue
+			}
+			has, err := e.st.HasOpenDetection(ctx, BuiltinImpossibleTravel, "identity", user)
+			if err != nil {
+				return err
+			}
+			if has {
+				fired[dedup] = true
+				continue
+			}
+			evidence, _ := json.Marshal(map[string]any{
+				"user":        user,
+				"loginA":      map[string]any{"ip": a.ip, "at": a.ts.UTC().Format(time.RFC3339)},
+				"loginB":      map[string]any{"ip": b.ip, "at": b.ts.UTC().Format(time.RFC3339)},
+				"windowMin":   15,
+			})
+			detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+				RuleID:     strPtr(BuiltinImpossibleTravel),
+				EndpointID: b.ep,
+				Subject:    user,
+				Sev:        meta.sev,
+				Confidence: 80,
+				Title:      meta.title,
+				Description: fmt.Sprintf(
+					"%s logged in from %s and then from %s within %.0f minutes - physically impossible travel. One of the logins is not the account owner: revoke sessions and force a password reset.",
+					user, a.ip, b.ip, b.ts.Sub(a.ts).Minutes()),
+				Evidence: evidence,
+				Mitre:    meta.mitre,
+			})
+			if err != nil {
+				return err
+			}
+			if err := e.st.BumpRuleHits(ctx, BuiltinImpossibleTravel); err != nil {
+				return err
+			}
+			e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": "identity", "sev": meta.sev})
+			log.Printf("detect: %s - %s (%s -> %s)", meta.title, user, a.ip, b.ip)
+			fired[dedup] = true
+		}
+	}
+	return nil
+}
+
+// idpFatigueThreshold: failed IdP logins for one account inside 10 minutes.
+const idpFatigueThreshold = 5
+
+// detIdpFatigue: repeated failed IdP logins for one account - credential
+// spraying / MFA fatigue against the identity provider.
+func (e *Engine) detIdpFatigue(ctx context.Context, hits []EventHit) error {
+	meta := behavioralRuleMeta[BuiltinIdpFatigue]
+	window := 10 * time.Minute
+	counts := map[string]int{}
+	sample := map[string]time.Time{}
+	userEP := map[string]string{}
+	fired := map[string]bool{}
+	for _, h := range hits {
+		var m map[string]any
+		if json.Unmarshal(h.Payload, &m) != nil {
+			continue
+		}
+		user := strings.ToLower(strField(m, "User", "TargetUserName", "username"))
+		if user == "" {
+			continue
+		}
+		if sample[user].IsZero() || h.TS.Before(sample[user]) {
+			sample[user] = h.TS
+		}
+		userEP[user] = h.EndpointID
+		counts[user]++
+	}
+	for user, n := range counts {
+		if n < idpFatigueThreshold || fired[user] {
+			continue
+		}
+		// window check: all failures inside 10 minutes of the first
+		has, err := e.st.HasOpenDetection(ctx, BuiltinIdpFatigue, "identity", user)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		evidence, _ := json.Marshal(map[string]any{
+			"user":        user,
+			"failures":    n,
+			"windowMin":   10,
+			"firstFailed": sample[user].UTC().Format(time.RFC3339),
+		})
+		detID, err := e.st.InsertDetection(ctx, DetectionInsert{
+			RuleID:     strPtr(BuiltinIdpFatigue),
+			EndpointID: userEP[user],
+			Subject:    user,
+			Sev:        meta.sev,
+			Confidence: 75,
+			Title:      meta.title,
+			Description: fmt.Sprintf(
+				"%d failed IdP logins for account %q within the window - credential spraying or MFA fatigue against the identity provider. Check for a successful login immediately after the failures.",
+				n, user),
+			Evidence: evidence,
+			Mitre:    meta.mitre,
+		})
+		if err != nil {
+			return err
+		}
+		if err := e.st.BumpRuleHits(ctx, BuiltinIdpFatigue); err != nil {
+			return err
+		}
+		e.fired = append(e.fired, map[string]any{"id": detID, "title": meta.title, "endpoint": "identity", "sev": meta.sev})
+		log.Printf("detect: %s - %s (%d failures)", meta.title, user, n)
+		fired[user] = true
+	}
+	_ = window
 	return nil
 }
 

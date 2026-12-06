@@ -14,6 +14,7 @@ import (
 
 	"aegis/internal/intel"
 	"aegis/service/internal/collector"
+	"aegis/service/internal/feeds"
 	"aegis/service/internal/store"
 )
 
@@ -98,6 +99,36 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case path == "/api/publishers" && r.Method == http.MethodDelete:
 		if err := l.DB.ClearPublishers(r.Context()); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	case path == "/api/feeds" && r.Method == http.MethodGet:
+		cfg, err := feeds.LoadConfig(r.Context(), l.DB)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		// mask the token in responses
+		if len(cfg.AuthentikToken) > 6 {
+			cfg.AuthentikToken = cfg.AuthentikToken[:4] + "..." + cfg.AuthentikToken[len(cfg.AuthentikToken)-2:]
+		}
+		writeJSON(w, http.StatusOK, cfg)
+		return
+	case path == "/api/feeds" && r.Method == http.MethodPost:
+		var cfg feeds.Config
+		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		// an incoming masked token means "keep the stored one"
+		if strings.Contains(cfg.AuthentikToken, "...") {
+			if old, err := feeds.LoadConfig(r.Context(), l.DB); err == nil {
+				cfg.AuthentikToken = old.AuthentikToken
+			}
+		}
+		if err := feeds.SaveConfig(r.Context(), l.DB, cfg); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}

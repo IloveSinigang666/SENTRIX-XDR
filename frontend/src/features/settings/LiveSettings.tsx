@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Bell, Check, Download, Eye, EyeOff, KeyRound, Link2, Loader2, Moon, Palette, Plus, Save, ShieldCheck,
+  Bell, Check, Download, Eye, EyeOff, KeyRound, Link2, Loader2, Moon, Network, Palette, Plus, Save, ShieldCheck,
   SlidersHorizontal, Sun, Trash2, UserRound, Users, X,
 } from 'lucide-react'
 import { liveApi, type LiveIntelKeyStatus, type LiveUser } from '../../lib/liveApi'
@@ -568,6 +568,94 @@ function LearnedPublishers() {
   )
 }
 
+/* Feeds card (Phase 4/6): external identity + email sources polled by the
+   service and normalized into the entity pipeline. Authentik = IdP audit
+   (impossible-travel, credential-fatigue detectors); Mailpit = email sink
+   (sender domains feed phishing correlation). */
+function FeedsCard() {
+  const pushToast = useUi((s) => s.pushToast)
+  const { data: cfg } = useQuery({ queryKey: ['feeds-config'], queryFn: liveApi.feedsConfig })
+  const [authentikUrl, setAuthentikUrl] = useState('')
+  const [authentikToken, setAuthentikToken] = useState('')
+  const [mailpitUrl, setMailpitUrl] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  // seed the form once the stored config arrives
+  useState(() => {
+    if (cfg) {
+      setAuthentikUrl(cfg.authentikUrl || 'http://localhost:9000')
+      setAuthentikToken(cfg.authentikToken || '')
+      setMailpitUrl(cfg.mailpitUrl || 'http://localhost:8025')
+    }
+  })
+
+  const save = async () => {
+    setBusy(true)
+    try {
+      await liveApi.saveFeedsConfig({
+        authentikUrl: authentikUrl.trim(),
+        authentikToken: authentikToken.trim(),
+        mailpitUrl: mailpitUrl.trim(),
+        intervalSec: 30,
+      })
+      pushToast('ok', 'Feeds saved', 'The poller picks the new config up on its next tick')
+    } catch (e) {
+      pushToast('err', 'Save failed', e instanceof Error ? e.message : 'unknown error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-3 grid grid-cols-12 gap-3">
+      <div className="col-span-12 rounded-xl border border-border bg-panel p-4">
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold"><Network size={13} /> External feeds (Phase 4/6)</div>
+        <p className="mt-0.5 text-[11px] text-fg-subtle">
+          Poll external identity + email sources and normalize them into the same
+          entity pipeline. Deploy the stack with
+          <code className="mx-1 rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[10.5px]">docker compose -f deploy/feeds/docker-compose.yml up -d</code>
+          then point the fields at it.
+        </p>
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          <div className="rounded-lg border border-border bg-bg p-3">
+            <div className="text-[12px] font-semibold">Authentik (IdP) - Phase 4 identity</div>
+            <div className="mt-0.5 text-[10px] text-fg-subtle">
+              Login events feed the impossible-travel and credential-fatigue detectors.
+              Default admin: akadmin - set the bootstrap values in the compose file.
+            </div>
+            <Field label="Base URL">
+              <input className={inputCls} placeholder="http://localhost:9000" value={authentikUrl}
+                onChange={(e) => setAuthentikUrl(e.target.value)} />
+            </Field>
+            <Field label="API token (bearer)">
+              <input className={inputCls} placeholder="kyo-feed-token-change-me-0000000000" value={authentikToken}
+                onChange={(e) => setAuthentikToken(e.target.value)} />
+            </Field>
+          </div>
+          <div className="rounded-lg border border-border bg-bg p-3">
+            <div className="text-[12px] font-semibold">Mailpit (email sink) - Phase 4 email</div>
+            <div className="mt-0.5 text-[10px] text-fg-subtle">
+              Received senders become domain entities feeding phishing correlation.
+              SMTP on port 1025, web UI on 8025.
+            </div>
+            <Field label="Base URL">
+              <input className={inputCls} placeholder="http://localhost:8025" value={mailpitUrl}
+                onChange={(e) => setMailpitUrl(e.target.value)} />
+            </Field>
+            <div className="rounded-lg border border-dashed border-border p-2.5 text-[10px] leading-snug text-fg-subtle">
+              Poll interval is 30 s. Credentials are stored DPAPI-encrypted on this device.
+              Send a test mail to anything@kyo.local via SMTP localhost:1025 to see it flow.
+            </div>
+          </div>
+        </div>
+        <Button size="sm" variant="primary" className="mt-3" disabled={busy} onClick={() => void save()}>
+          {busy ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save feeds
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 /* Sysmon telemetry card: the DLL-injection, remote-thread, cross-process,
    Run-key and canary detectors consume event types only Sysmon produces.
    One-click install via the bundled script; status polls while installing. */
@@ -985,6 +1073,7 @@ export function LiveSettings() {
       {tab === 'intel' && IS_DESKTOP && <IntelKeysCard />}
 
       {tab === 'integrations' && IS_DESKTOP && <WebhooksCard />}
+      {tab === 'integrations' && IS_DESKTOP && <FeedsCard />}
 
       {tab === 'exclusions' && IS_DESKTOP && <ExclusionsCard />}
 

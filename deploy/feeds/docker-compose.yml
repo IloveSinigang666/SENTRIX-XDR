@@ -1,0 +1,79 @@
+# Phase 4/6 external feeds for the Kyo XDR: a real IdP (Authentik) and an
+# email sink (Mailpit). The desktop service polls their APIs on the feed
+# interval and normalizes events into the entity pipeline.
+#
+#   docker compose -f deploy/feeds/docker-compose.yml up -d
+#
+# First run: open http://localhost:9000 and complete Authentik's setup wizard
+# (initial admin + password). Then create an API token (Admin interface ->
+# Tokens) and paste it into Kyo EDR > Settings > Integrations > Feeds.
+
+name: kyo-feeds
+
+services:
+  authentik-postgres:
+    image: postgres:16-alpine
+    container_name: kyo-authentik-db
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: authentik-lab-change-me
+    restart: unless-stopped
+
+  authentik-redis:
+    image: redis:7-alpine
+    container_name: kyo-authentik-redis
+    restart: unless-stopped
+
+  authentik:
+    image: ghcr.io/goauthentik/server:2024.10.0
+    container_name: kyo-authentik
+    command: server
+    environment:
+      AUTHENTIK_REDIS__HOST: authentik-redis
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: authentik-lab-change-me
+      AUTHENTIK_SECRET_KEY: lab-secret-key-change-me-0123456789
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_BOOTSTRAP_PASSWORD: lab-admin-change-me
+      AUTHENTIK_BOOTSTRAP_TOKEN: kyo-feed-token-change-me-0000000000
+      AUTHENTIK_BOOTSTRAP_EMAIL: admin@kyo.local
+      AUTHENTIK_BOOTSTRAP_NAME: Kyo Admin
+    ports:
+      - "9000:9000"
+      - "9443:9443"
+    depends_on:
+      - authentik-postgres
+      - authentik-redis
+    restart: unless-stopped
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:2024.10.0
+    container_name: kyo-authentik-worker
+    command: worker
+    environment:
+      AUTHENTIK_REDIS__HOST: authentik-redis
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: authentik-lab-change-me
+      AUTHENTIK_SECRET_KEY: lab-secret-key-change-me-0123456789
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_BOOTSTRAP_PASSWORD: lab-admin-change-me
+      AUTHENTIK_BOOTSTRAP_TOKEN: kyo-feed-token-change-me-0000000000
+      AUTHENTIK_BOOTSTRAP_EMAIL: admin@kyo.local
+      AUTHENTIK_BOOTSTRAP_NAME: Kyo Admin
+    depends_on:
+      - authentik-postgres
+      - authentik-redis
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: kyo-mailpit
+    ports:
+      - "8025:8025" # web UI
+      - "1025:1025" # SMTP sink
+    restart: unless-stopped

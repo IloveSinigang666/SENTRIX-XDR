@@ -34,6 +34,7 @@ import (
 	"aegis/service/internal/actions"
 	"aegis/service/internal/bridge"
 	"aegis/service/internal/collector"
+	"aegis/service/internal/feeds"
 	"aegis/service/internal/watchdog"
 	apisvc "aegis/service/internal/api"
 	"aegis/service/internal/pipe"
@@ -245,6 +246,12 @@ func runCore(ctx context.Context, opts coreOptions) error {
 	wd := watchdog.New(db, endpoint, opts.interval)
 	wd.SysmonInstalled = apisvc.SysmonInstalled
 	go wd.Run(ctx)
+
+	// external feed pollers (Phase 4/6): IdP + email sources self-ingest as
+	// idp_login / idp_login_failed / email_received events; config lives in
+	// Settings > Integrations
+	feeds := feeds.New(db, endpoint.ID)
+	go feeds.Run(ctx)
 
 	/* isolation auto-revert: expired containment windows lift on start and
 	   every minute thereafter (the locked 4h cap) */
