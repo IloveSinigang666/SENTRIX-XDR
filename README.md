@@ -1,15 +1,15 @@
-# Aegis EDR — BLUE Security Lab
+# SENTRIX-XDR — BLUE Security Lab
 
 An Endpoint Detection & Response platform, built in phases: design mockup first, then real components — and finally a **standalone Windows desktop app** you can download and install, no Docker/Postgres/browser required.
 
 ## Desktop app (Windows)
 
-The product ships as `Aegis EDR_0.1.0_x64-setup.exe` (NSIS, per-machine): a Tauri shell + a local Go control plane. **No TCP listener, no browser, no Docker** — the UI talks to the service over `\\.\pipe\aegis-edr-control` only.
+The product ships as `SENTRIX-XDR_0.1.0_x64-setup.exe` (NSIS, per-machine): a Tauri shell + a local Go control plane. **No TCP listener, no browser, no Docker** — the UI talks to the service over `\\.\pipe\aegis-edr-control` only.
 
 ```powershell
 # build the installer (web bundle + Go service + helper + NSIS)
 cd desktop; npm install; npm run build
-# → desktop/src-tauri/target/release/bundle/nsis/Aegis EDR_0.1.0_x64-setup.exe
+# → desktop/src-tauri/target/release/bundle/nsis/SENTRIX-XDR_0.1.0_x64-setup.exe
 ```
 
 What the installer does: registers `aegis-edr` as an auto-start LocalSystem
