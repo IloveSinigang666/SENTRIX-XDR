@@ -4,7 +4,7 @@ An Endpoint Detection & Response platform with real telemetry collection,
 detection rules, incident correlation, and response actions (firewall
 isolation, process kill, AES-GCM quarantine).
 
-![Overview](screenshots/01-overview.png)
+![XDR dashboard](XDR.png)
 
 ## Desktop app (Windows)
 
