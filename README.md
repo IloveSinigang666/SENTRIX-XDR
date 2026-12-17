@@ -6,6 +6,21 @@ isolation, process kill, AES-GCM quarantine).
 
 ![XDR dashboard](XDR.png)
 
+## Download
+
+Grab the latest installer (`*-setup.exe`) from the
+[Releases page](https://github.com/IloveSinigang666/SENTRIX-XDR/releases).
+It's unsigned, so Windows SmartScreen will warn — choose **More info → Run anyway**.
+
+Or clone and build it yourself:
+
+```powershell
+git clone https://github.com/IloveSinigang666/SENTRIX-XDR.git
+cd SENTRIX-XDR
+```
+
+Then follow the **Desktop app** section below.
+
 ## Desktop app (Windows)
 
 Standalone install — no Docker, no browser, no TCP listener. The UI talks to
