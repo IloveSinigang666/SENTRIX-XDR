@@ -84,7 +84,7 @@ Prerequisites: Docker Desktop, Go 1.27+, Node 24+.
 cd deploy; docker compose up -d; cd ..
 
 # 2. API on :8081 (applies migrations, seeds demo users)
-cd server; go build -o bin\aegis-api.exe ./cmd/aegis-api; .\bin\aegis-api.exe; cd ..
+cd backend; go build -o bin\aegis-api.exe ./cmd/aegis-api; .\bin\aegis-api.exe; cd ..
 
 # 3. Synthetic lab hosts + telemetry (optional, clearly flagged is_synthetic=true)
 cd tools\eventgen; go run . -hosts 5 -interval 3s; cd ..

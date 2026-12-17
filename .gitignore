@@ -24,6 +24,7 @@ deploy/backups/
 # misc
 .DS_Store
 Thumbs.db
+.vscode/
 
 # desktop dev state
 .devdata/
